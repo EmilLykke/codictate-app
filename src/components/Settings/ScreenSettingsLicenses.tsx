@@ -46,6 +46,16 @@ artifacts. See the model card for training-data provenance, additional terms,
 and the official NVIDIA license. The agreement is included at
 \`LICENSES/NVIDIA-OPEN-MODEL-LICENSE.pdf\`.`
 
+/** Verbatim NOTICE of the fluid-speech-pro Mirror; it carries FluidVoice's attribution. */
+const fluidSpeechProNoticeBody = `Fluid Speech Pro
+Copyright (c) 2026 FluidVoice. Licensed under CC BY 4.0 (see LICENSE).
+
+This model is built on:
+- NVIDIA Parakeet TDT 0.6B v3 (https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0, NVIDIA Corporation.
+- Moondream Parakeet Ultra (https://huggingface.co/moondream/parakeet-ultra), CC BY 4.0, Moondream.
+
+Attribution for use: "Fluid Speech Pro by FluidVoice. Built on NVIDIA Parakeet TDT 0.6B v3 and Moondream Parakeet Ultra."`
+
 /** Verbatim NOTICE of the ekko-pnc Mirror. */
 const ekkoPncNoticeBody = `Ekko PnC v2 is derived from jonfd/electra-small-nordic (CC BY 4.0).
 
@@ -125,9 +135,11 @@ const licenses: LicenseEntry[] = [
     licenseUrl: 'https://github.com/mudler/parakeet.cpp/blob/v0.6.1/LICENSE',
     projectUrl: 'https://github.com/mudler/parakeet.cpp',
     note:
-      'On-device speech recognition runtime for the Danish ekko speech model, ' +
-      'linked as an xcframework with its own copy of ggml (Copyright (c) ' +
-      '2023-2026 The ggml authors, MIT License).',
+      'On-device speech recognition runtime for Parakeet V3, Fluid Speech Pro ' +
+      'and the Danish ekko speech model, linked as an xcframework with its own ' +
+      'copy of ggml (Copyright (c) 2023-2026 The ggml authors, MIT License). ' +
+      'Codictate builds it with a small change of its own that maps the model ' +
+      'file into memory instead of copying it.',
   },
   {
     name: 'ekko-pnc',
@@ -164,17 +176,30 @@ const licenses: LicenseEntry[] = [
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/legalcode',
     projectUrl: 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3',
     note:
-      'Parakeet TDT v3 is used for on-device speech recognition on Neural Engine. ' +
-      'No modifications were made to the model weights.',
+      'NVIDIA Parakeet TDT 0.6B v3 is the Parakeet V3 speech model, used for ' +
+      'on-device speech recognition. Codictate downloads the parakeet.cpp ' +
+      "project's q4_k GGUF conversion unchanged from its mirror at " +
+      'huggingface.co/emillykkegrann/parakeet-tdt-0.6b-v3-GGUF. The file is a ' +
+      'converted and quantized copy, not the original NeMo checkpoint.',
   },
   {
-    name: 'FluidAudio',
-    copyright: 'Copyright FluidInference',
-    licenseType: 'Apache License 2.0',
+    name: 'Fluid Speech Pro by FluidVoice',
+    copyright:
+      'Copyright (c) 2026 FluidVoice. Built on NVIDIA Parakeet TDT 0.6B v3 and Moondream Parakeet Ultra',
+    licenseType: 'CC BY 4.0',
     licenseUrl:
-      'https://github.com/FluidInference/FluidAudio/blob/main/LICENSE',
-    projectUrl: 'https://github.com/FluidInference/FluidAudio',
-    note: 'Swift SDK for running Parakeet inference on the Apple Neural Engine.',
+      'https://huggingface.co/emillykkegrann/fluid-speech-pro-GGUF/blob/c59a820aaa793c7ef5d65b2d80f64d941c6f6f51/LICENSE',
+    projectUrl: 'https://huggingface.co/FluidVoice-Labs/fluid-speech-pro',
+    noticeUrl:
+      'https://huggingface.co/emillykkegrann/fluid-speech-pro-GGUF/blob/c59a820aaa793c7ef5d65b2d80f64d941c6f6f51/NOTICE',
+    noticeBody: fluidSpeechProNoticeBody,
+    note:
+      'Fluid Speech Pro by FluidVoice. Built on NVIDIA Parakeet TDT 0.6B v3 and ' +
+      "Moondream Parakeet Ultra. FluidVoice's fine-tune of Parakeet, used for " +
+      'on-device speech recognition. Codictate downloads a q4_k quantization of ' +
+      "FluidVoice's GGUF from its mirror at " +
+      'huggingface.co/emillykkegrann/fluid-speech-pro-GGUF. It is a quantized ' +
+      'copy, not the original.',
   },
   {
     name: 'S1-mini by Superwhisper',
@@ -207,7 +232,7 @@ const licenses: LicenseEntry[] = [
     projectUrl: 'https://github.com/anomalyco/hex',
     note:
       "The keyboard's dictation without opening the app adapts Hex's " +
-      'microphone capture and its Parakeet loading in the keyboard.',
+      'microphone capture.',
   },
   {
     name: 'ios-keyboard-dictation',

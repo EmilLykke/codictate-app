@@ -18,10 +18,26 @@ CORAL-LICENSE and the FT Speech terms also apply. Its NOTICE, MODEL_LICENSE.md
 and LICENSES/ are distributed in third-party/ekko-v1-tiny and its NOTICE is shown
 in the app under Settings > Licenses.
 
-The ekko Speech Model runs on parakeet.cpp v0.6.1, Copyright (c) 2026 the
-parakeet.cpp authors, under the MIT License, with its own copy of ggml,
-Copyright (c) 2023-2026 The ggml authors, MIT License. Both licenses are
-distributed in third-party/parakeet.cpp.
+The optional Speech Model Parakeet V3 is NVIDIA Parakeet TDT 0.6B v3
+(https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), Copyright NVIDIA
+Corporation, CC BY 4.0. Codictate downloads the parakeet.cpp project's q4_k GGUF
+conversion unchanged from Codictate's Mirror; it is a converted and quantized
+copy, not the original NeMo checkpoint.
+
+The optional Speech Model Fluid Speech Pro: "Fluid Speech Pro by FluidVoice.
+Built on NVIDIA Parakeet TDT 0.6B v3 and Moondream Parakeet Ultra."
+Copyright (c) 2026 FluidVoice, CC BY 4.0, from
+https://huggingface.co/FluidVoice-Labs/fluid-speech-pro. Codictate downloads a
+q4_k quantization of FluidVoice's GGUF from Codictate's Mirror; it is a
+quantized copy, not the original. Its LICENSE and NOTICE are distributed in
+third-party/fluid-speech-pro and its NOTICE is shown in the app under
+Settings > Licenses.
+
+Parakeet V3, Fluid Speech Pro and ekko run on parakeet.cpp v0.6.1, Copyright (c)
+2026 the parakeet.cpp authors, under the MIT License, with its own copy of
+ggml, Copyright (c) 2023-2026 The ggml authors, MIT License. Codictate builds
+it with the change in third-party/parakeet.cpp/0001-mmap-weights-zero-copy-metal.patch.
+Both licenses are distributed in third-party/parakeet.cpp.
 
 Danish Punctuation Restoration for ekko uses the Ekko PnC v2 Punctuation Model
 (ekko-pnc) by RyeAI, from https://huggingface.co/RyeAI/ekko-pnc at revision
@@ -37,13 +53,12 @@ tag v1.30.0 of https://github.com/microsoft/onnxruntime, are distributed in
 third-party/onnxruntime.
 
 The keyboard's In-keyboard dictation (targets/CodictateDictationKeyboard:
-KeyboardWebCapture.swift, KeyboardParakeet.swift, InKeyboardDictation.swift)
+KeyboardWebCapture.swift, InKeyboardDictation.swift)
 adapts code from two projects under the MIT License:
 
 - Hex (https://github.com/anomalyco/hex), Copyright (c) 2026 Christopher
-  Langton: the WebKit microphone capture page and WAV writer, Parakeet loading
-  in the keyboard with its Neural Engine check and memory budget, and the
-  resume request for audio the capture interrupted.
+  Langton: the WebKit microphone capture page and WAV writer, and the resume
+  request for audio the capture interrupted.
 - ios-keyboard-dictation (https://github.com/stephancill/ios-keyboard-dictation),
   Copyright (c) 2026 Stephan Cilliers: the native heartbeat and page watchdog
   that stop the microphone when the keyboard stops pinging.
