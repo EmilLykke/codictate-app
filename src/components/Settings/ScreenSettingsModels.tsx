@@ -1,14 +1,14 @@
 import { Image } from 'expo-image'
-import { Pressable, Text, View } from 'react-native'
-import { appColors } from '@/constants/AppColors'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { appColors, appFontFamily } from '@/constants/AppColors'
 import {
   SectionCard,
   SettingsScroll,
   settingsStyles as styles,
 } from '@/components/Settings/settings-shared'
 import { DictationReadinessBanner } from '@/components/DictationReadinessBanner'
-import { IndeterminateProgressBar } from '@/components/IndeterminateProgressBar'
 import {
+  isRecommendedSpeechModel,
   speechModelDescription,
   speechModelLabel,
   speechModelMeta,
@@ -42,12 +42,10 @@ export function ModelListContent({
         const active = row.ready && preferredVariant === row.variant
         const progress = downloadProgress[row.variant]
         const isDownloading = progress !== undefined
-        const isParakeet = row.variant === 'parakeet'
         const metaLine = isDownloading
-          ? isParakeet
-            ? 'Downloading…'
-            : `Downloading… ${Math.round(progress * 100)}%`
+          ? `Downloading… ${Math.round(progress * 100)}%`
           : speechModelMeta(row.variant)
+        const recommended = isRecommendedSpeechModel(row.variant)
         const description = speechModelDescription(row.variant)
 
         return (
@@ -68,9 +66,14 @@ export function ModelListContent({
               accessibilityState={{ selected: active, disabled: !row.ready }}
             >
               <View style={styles.modelInfo}>
-                <Text style={styles.modelTitle} selectable>
-                  {label}
-                </Text>
+                <View style={local.titleRow}>
+                  <Text style={styles.modelTitle} selectable>
+                    {label}
+                  </Text>
+                  {recommended ? (
+                    <Text style={local.recommended}>Recommended</Text>
+                  ) : null}
+                </View>
                 <Text style={styles.modelMeta} selectable>
                   {metaLine}
                 </Text>
@@ -81,21 +84,16 @@ export function ModelListContent({
                 ) : null}
               </View>
               {isDownloading ? (
-                isParakeet ? (
-                  <IndeterminateProgressBar />
-                ) : (
-                  <View style={styles.progressTrack}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        {
-                          width:
-                            `${Math.round(progress * 100)}%` as `${number}%`,
-                        },
-                      ]}
-                    />
-                  </View>
-                )
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      {
+                        width: `${Math.round(progress * 100)}%` as `${number}%`,
+                      },
+                    ]}
+                  />
+                </View>
               ) : null}
             </Pressable>
             <View style={styles.modelCheckWrap}>
@@ -152,3 +150,23 @@ export function ScreenSettingsModels() {
     </SettingsScroll>
   )
 }
+
+const local = StyleSheet.create({
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  recommended: {
+    fontFamily: appFontFamily.sans,
+    fontSize: 11,
+    color: appColors.foregroundMuted,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: appColors.foregroundMuted,
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
+})

@@ -31,6 +31,8 @@ export type SpeechModel = {
    * never implies a second trip is required.
    */
   lockNote: string | null
+  /** Marks the Speech Model the app suggests for multilingual dictation. */
+  recommended?: boolean
 }
 
 /** The Transcription Language id meaning "the user expressed no preference". */
@@ -38,15 +40,29 @@ const AUTO_LANGUAGE_ID = 'auto'
 
 export const SPEECH_MODELS: readonly SpeechModel[] = [
   {
+    // NVIDIA's original Parakeet TDT 0.6B v3, from Codictate's mirror as a q4_k GGUF
+    // (675,200,864 bytes). It takes no language input, so it is locked to automatic.
     variant: 'parakeet',
-    label: 'Parakeet TDT v3',
-    meta: '~500 MB',
-    sizeMb: '500',
-    description: 'The fastest and best model.',
-    // Parakeet takes no language input at all, so it is locked to automatic.
+    label: 'Parakeet V3',
+    meta: 'NVIDIA · 25 European languages',
+    sizeMb: '675',
+    description: '~675 MB. Fast, detects the language itself.',
     acceptedLanguageIds: ['auto'],
     lockNote:
-      'Parakeet TDT v3 detects the language itself, so the language stays on Auto-detect.',
+      'Parakeet V3 detects the language itself, so the language stays on Auto-detect.',
+  },
+  {
+    // FluidVoice's fine-tune of Parakeet, not NVIDIA's: the copy always says so.
+    // q4_k GGUF (675,201,184 bytes) from Codictate's mirror, locked to automatic.
+    variant: 'fluid_speech_pro',
+    label: 'Fluid Speech Pro',
+    meta: "FluidVoice's Parakeet fine-tune · 25 European languages",
+    sizeMb: '675',
+    description: '~675 MB. Fast, detects the language itself.',
+    acceptedLanguageIds: ['auto'],
+    lockNote:
+      'Fluid Speech Pro detects the language itself, so the language stays on Auto-detect.',
+    recommended: true,
   },
   {
     variant: 'base',
@@ -92,19 +108,6 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
     lockNote:
       'Ekko V1 Tiny Q5 transcribes Danish only. Auto-detect runs as Danish.',
   },
-  {
-    // Experiment: the same Parakeet TDT v3 as a q4_k GGUF (675,200,864 bytes) on
-    // parakeet.cpp instead of FluidAudio, to compare load time, speed and memory.
-    variant: 'parakeet_cpp',
-    label: 'Parakeet v3 GGUF (test)',
-    meta: 'parakeet.cpp · ~675 MB',
-    sizeMb: '675',
-    description: 'Test build of Parakeet TDT v3 on the GPU. 25 languages.',
-    // Like Parakeet, it takes no language input, so it is locked to automatic.
-    acceptedLanguageIds: ['auto'],
-    lockNote:
-      'Parakeet v3 GGUF detects the language itself, so the language stays on Auto-detect.',
-  },
 ]
 
 const BY_VARIANT = new Map(SPEECH_MODELS.map((m) => [m.variant, m]))
@@ -127,6 +130,10 @@ export function speechModelSizeMb(variant: string): string {
 
 export function speechModelDescription(variant: string): string | undefined {
   return BY_VARIANT.get(variant as ModelVariant)?.description
+}
+
+export function isRecommendedSpeechModel(variant: string): boolean {
+  return BY_VARIANT.get(variant as ModelVariant)?.recommended === true
 }
 
 /** `null` means the Speech Model accepts every Transcription Language. */

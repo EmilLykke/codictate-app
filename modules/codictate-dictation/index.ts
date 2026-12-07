@@ -36,7 +36,7 @@ export type ModelVariant =
   | "base_en"
   | "hviske"
   | "ekko"
-  | "parakeet_cpp";
+  | "fluid_speech_pro";
 export type ModelProgressEvent = { variant: ModelVariant; progress: number };
 export type ModelDownloadEndedEvent = { variant: ModelVariant };
 export type PreferredModelChangeEvent = { variant: string };
@@ -51,7 +51,6 @@ export type FormattingStyle =
 export type FormattingContext = "general" | "email";
 export type FormattingModelProgressEvent = { progress: number };
 export type FormattingSettingsChangeEvent = { model: FormattingModel };
-export type ParakeetPreparingEvent = { preparing: boolean };
 export type FormattingModelStatus = {
   ready: boolean;
   downloading: boolean;
@@ -87,7 +86,6 @@ type CodictateDictationEvents = {
   onFormattingModelStatus: (event: FormattingModelStatus) => void;
   onPreferredModelChange: (event: PreferredModelChangeEvent) => void;
   onFormattingSettingsChange: (event: FormattingSettingsChangeEvent) => void;
-  onParakeetPreparing: (event: ParakeetPreparingEvent) => void;
   "codictate.readiness.changed": (event: DictationReadiness) => void;
 };
 
@@ -107,7 +105,6 @@ declare class CodictateDictationNativeModule extends NativeModule<CodictateDicta
   getTranscriptionLanguageId(): string;
   setTranscriptionLanguageId(id: string): void;
   getDictationReadiness(): DictationReadiness;
-  isParakeetPreparing(): boolean;
   getFormattingModel(): FormattingModel;
   setFormattingModel(model: FormattingModel): void;
   getFormattingStyle(): FormattingStyle;
@@ -244,7 +241,7 @@ const KNOWN_VARIANTS: ModelVariant[] = [
   "base_en",
   "hviske",
   "ekko",
-  "parakeet_cpp",
+  "fluid_speech_pro",
 ];
 
 export async function getPreferredModel(): Promise<ModelVariant> {
@@ -279,20 +276,6 @@ export function addDictationReadinessListener(
   listener: (readiness: DictationReadiness) => void,
 ): EventSubscription {
   return Native.addListener("codictate.readiness.changed", listener);
-}
-
-/**
- * Whether the Host is preparing Parakeet after an app update, the one-time Neural
- * Engine compile. True only once that load has run for more than about 1 s.
- */
-export function isParakeetPreparing(): boolean {
-  return Native.isParakeetPreparing();
-}
-
-export function onParakeetPreparing(
-  listener: (event: ParakeetPreparingEvent) => void,
-): EventSubscription {
-  return Native.addListener("onParakeetPreparing", listener);
 }
 
 export function getFormattingModel(): FormattingModel {

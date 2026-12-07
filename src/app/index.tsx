@@ -23,15 +23,12 @@ import { ButtonHeaderSettings } from '@/components/Settings/ButtonHeaderSettings
 import { RecordButton } from '@/components/Dictation/RecordButton'
 import { appColors, appFontFamily, appFontSize } from '@/constants/AppColors'
 import { speechModelSizeMb } from '@/constants/speech-models'
-import { IndeterminateProgressBar } from '@/components/IndeterminateProgressBar'
 import { useRealtimeDictation } from '@/hooks/whisper/use-realtime-dictation'
 import { useWarmSession } from '@/hooks/whisper/use-warm-session'
 import { useSharedModelManagement } from '@/hooks/whisper/model-management-context'
-import { ParakeetPreparingBanner } from '@/components/Dictation/ParakeetPreparingBanner'
 import { WarmSessionBanner } from '@/components/Dictation/WarmSessionBanner'
 import { DictationReadinessBanner } from '@/components/DictationReadinessBanner'
 import { useDictationReadiness } from '@/hooks/whisper/use-dictation-readiness'
-import { useParakeetPreparing } from '@/hooks/whisper/use-parakeet-preparing'
 import { ModelLanguageChips } from '@/components/Dictation/ModelLanguageChips'
 import { FormattingBar } from '@/components/Dictation/FormattingBar'
 import { useFormattingSettings } from '@/hooks/settings/use-formatting-settings'
@@ -76,7 +73,6 @@ function DictationScreen() {
   const warmSession = useWarmSession()
   const modelMgmt = useSharedModelManagement()
   const readiness = useDictationReadiness()
-  const parakeetPreparing = useParakeetPreparing()
   // Formatting lives on the home screen too, so the chip and the sheet share
   // one hook instance and stay in step.
   const formatting = useFormattingSettings()
@@ -168,8 +164,6 @@ function DictationScreen() {
           <WarmSessionBanner onEnd={() => void warmSession.end()} />
         ) : null}
 
-        {parakeetPreparing ? <ParakeetPreparingBanner /> : null}
-
         <DictationReadinessBanner readiness={readiness} />
 
         {dictError ? (
@@ -220,7 +214,6 @@ function SetupScreen(props: { model: SetupModelInput }) {
   const pct = Math.round(progress * 100)
   const variant = isDownloading ? model.variant : 'base'
   const approxMb = speechModelSizeMb(variant)
-  const isParakeet = variant === 'parakeet'
 
   return (
     <View style={styles.centeredFill}>
@@ -229,30 +222,22 @@ function SetupScreen(props: { model: SetupModelInput }) {
           {isDownloading ? 'Downloading speech model' : 'Loading…'}
         </Text>
 
-        {isDownloading && isParakeet ? (
-          <IndeterminateProgressBar />
-        ) : (
-          <View style={styles.progressTrack}>
-            <Animated.View
-              style={[
-                styles.progressFill,
-                {
-                  width: `${pct}%` as `${number}%`,
-                  transitionProperty: ['width'],
-                  transitionDuration: 300,
-                  transitionTimingFunction: 'ease-out',
-                },
-              ]}
-            />
-          </View>
-        )}
+        <View style={styles.progressTrack}>
+          <Animated.View
+            style={[
+              styles.progressFill,
+              {
+                width: `${pct}%` as `${number}%`,
+                transitionProperty: ['width'],
+                transitionDuration: 300,
+                transitionTimingFunction: 'ease-out',
+              },
+            ]}
+          />
+        </View>
 
         <Text style={styles.setupSubtitle}>
-          {isDownloading
-            ? isParakeet
-              ? `~${approxMb} MB · one-time download`
-              : `${pct}% · ~${approxMb} MB · one-time download`
-            : ''}
+          {isDownloading ? `${pct}% · ~${approxMb} MB · one-time download` : ''}
         </Text>
       </View>
     </View>

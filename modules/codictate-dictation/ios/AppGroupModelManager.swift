@@ -8,13 +8,14 @@ import Foundation
 final class AppGroupModelManager {
 
     enum Variant: String {
+        /// Parakeet V3, NVIDIA's original.
         case parakeet = "parakeet"
         case base = "base"
         case baseEn = "base_en"
         case hviske = "hviske"
         case ekko = "ekko"
-        /// Experiment: Parakeet TDT v3 as a GGUF on parakeet.cpp.
-        case parakeetCpp = "parakeet_cpp"
+        /// Fluid Speech Pro, FluidVoice's fine-tune of Parakeet.
+        case fluidSpeechPro = "fluid_speech_pro"
 
         /// The Transcription Language id meaning "let the Speech Model decide".
         static let automaticLanguageId = "auto"
@@ -25,27 +26,25 @@ final class AppGroupModelManager {
             case whisper
             case cohere
             case ekko
-            case parakeetCpp
         }
 
         var engine: Engine {
             switch self {
-            case .parakeet: return .parakeet
+            case .parakeet, .fluidSpeechPro: return .parakeet
             case .base, .baseEn: return .whisper
             case .hviske: return .cohere
             case .ekko: return .ekko
-            case .parakeetCpp: return .parakeetCpp
             }
         }
 
         var label: String {
             switch self {
-            case .parakeet: return "Parakeet TDT v3"
+            case .parakeet: return "Parakeet V3"
             case .base: return "Base (Q5_1)"
             case .baseEn: return "Base.en (Q5_1)"
             case .hviske: return "Hviske V5 Tiny Q5"
             case .ekko: return "Ekko V1 Tiny Q5"
-            case .parakeetCpp: return "Parakeet v3 GGUF (test)"
+            case .fluidSpeechPro: return "Fluid Speech Pro"
             }
         }
 
@@ -53,18 +52,18 @@ final class AppGroupModelManager {
         /// `nil` means the full picker.
         var supportedLanguages: [String]? {
             switch self {
-            case .parakeet, .parakeetCpp: return nil
+            case .parakeet, .fluidSpeechPro: return nil
             case .base: return nil
             case .baseEn: return ["en"]
             case .hviske, .ekko: return ["da"]
             }
         }
 
-        /// Parakeet takes no language input at all, so it locks to automatic rather
-        /// than to a list of codes.
+        /// Parakeet V3 and Fluid Speech Pro take no language input at all, so they lock to
+        /// automatic rather than to a list of codes.
         var locksLanguageToAutomatic: Bool {
             switch self {
-            case .parakeet, .parakeetCpp: return true
+            case .parakeet, .fluidSpeechPro: return true
             case .base, .baseEn, .hviske, .ekko: return false
             }
         }
@@ -100,28 +99,41 @@ final class AppGroupModelManager {
 
         var filename: String {
             switch self {
-            case .parakeet: return ""
+            case .parakeet: return "parakeet-tdt-0.6b-v3-q4_k.gguf"
             case .base: return "ggml-base-q5_1.bin"
             case .baseEn: return "ggml-base.en-q5_1.bin"
             case .hviske: return "hviske-v5-tiny-q5_0.gguf"
             case .ekko: return "ekko-v1-tiny-q5_0.gguf"
-            case .parakeetCpp: return "parakeet-tdt-0.6b-v3-q4_k.gguf"
+            case .fluidSpeechPro: return "fluid-speech-pro-q4_k.gguf"
             }
         }
 
         /// Sanity floor for "these are real weights, not a truncated file or an error page".
         var minBytes: Int64 {
             switch self {
-            case .parakeet: return 0
             case .base, .baseEn: return 50 * 1024 * 1024
             case .hviske: return 150 * 1024 * 1024
-            // The pinned size; the Host verifies its sha256 before installing it.
+            // The pinned sizes; the Host verifies each sha256 before installing the file.
             case .ekko: return 134_710_976
-            case .parakeetCpp: return 675_200_864
+            case .parakeet: return 675_200_864
+            case .fluidSpeechPro: return 675_201_184
             }
         }
 
-        static let all: [Variant] = [.parakeet, .base, .baseEn, .hviske, .ekko, .parakeetCpp]
+        static let all: [Variant] = [.parakeet, .fluidSpeechPro, .base, .baseEn, .hviske, .ekko]
+
+        /// Mirror of `SpeechModelCatalog.Variant.retiredIds`: ids a stored selection may
+        /// still hold, and the Speech Model each now means.
+        static let retiredIds: [String: Variant] = ["parakeet_cpp": .parakeet]
+
+        /// A stored id as a Speech Model, retired ids included.
+        init?(storedId: String) {
+            if let variant = Variant(rawValue: storedId) ?? Self.retiredIds[storedId] {
+                self = variant
+            } else {
+                return nil
+            }
+        }
     }
 
     /// ekko-pnc, the Punctuation Model ekko needs: its App Group folder and the runtime
@@ -141,22 +153,12 @@ final class AppGroupModelManager {
 
     // MARK: - Cross-module notification names
     //
-    // Mirrors of `ModelDownloadNotification` and `ParakeetModelNotification`. String
-    // literals because a separate Swift module cannot import the main app target's types.
+    // Mirrors of `ModelDownloadNotification`. String literals because a separate Swift module cannot import the main app target's types.
 
     private static let ensureModelNotification = Notification.Name("codictate.model.ensureModel")
     private static let progressNotification = Notification.Name("codictate.model.progress")
     private static let readyNotification = Notification.Name("codictate.model.ready")
     private static let failedNotification = Notification.Name("codictate.model.failed")
-    private static let downloadStateChangedNotification =
-        Notification.Name("codictate.model.downloadStateChanged")
-
-    private static let parakeetEnsureModelNotification =
-        Notification.Name("codictate.parakeet.ensureModel")
-    private static let parakeetProgressNotification =
-        Notification.Name("codictate.parakeet.progress")
-    private static let parakeetReadyNotification = Notification.Name("codictate.parakeet.ready")
-    private static let parakeetFailedNotification = Notification.Name("codictate.parakeet.failed")
 
     private typealias Waiter = (
         onProgress: (Double) -> Void,
@@ -174,67 +176,26 @@ final class AppGroupModelManager {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID)
     }
 
-    // MARK: - Parakeet readiness (managed by ParakeetModelManager in main app target)
-
-    private static let parakeetReadyKey = "parakeetModelReady"
-
-    private static let parakeetRelativePath = "FluidAudio/Models/parakeet-tdt-0.6b-v3"
-
-    /// Where Parakeet TDT v3 lives: FluidAudio's own relative layout, rooted in the App Group
-    /// so the keyboard extension loads the same files. Mirror of
-    /// `ParakeetModelManager.modelDirectory` in the main app target, which derives the leaf
-    /// from FluidAudio; a literal here because this module cannot import FluidAudio.
-    /// Keep the two the same.
-    var parakeetModelDirectory: URL? {
-        containerURL?.appendingPathComponent(Self.parakeetRelativePath, isDirectory: true)
-    }
-
-    /// FluidAudio's default cache in Application Support, where builds before the App Group
-    /// move kept Parakeet. The Host migrates it at launch; delete removes it as well, in case
-    /// that migration could not run or left it behind.
-    private var legacyParakeetModelDirectory: URL? {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent(Self.parakeetRelativePath, isDirectory: true)
-    }
-
-    /// Removes Parakeet from the App Group and from the legacy Application Support cache.
-    func deleteParakeetFiles() {
-        for dir in [parakeetModelDirectory, legacyParakeetModelDirectory].compactMap({ $0 }) {
-            try? FileManager.default.removeItem(at: dir)
-        }
-    }
-
-    /// Checks the persistent flag set by ParakeetModelManager after a successful download.
-    /// The Host clears it at launch when the files are missing from `parakeetModelDirectory`,
-    /// so we rely on this flag rather than mirroring FluidAudio's list of required files.
-    func parakeetModelIsReady() -> Bool {
-        guard let suite = UserDefaults(suiteName: groupID) else { return false }
-        return suite.bool(forKey: Self.parakeetReadyKey)
-    }
-
-    func resetParakeetDownloadState() {
-        onMain {
-            self.requested.remove(Variant.parakeet.rawValue)
-            self.waiters.removeValue(forKey: Variant.parakeet.rawValue)
-            self.postDownloadState(variant: .parakeet, inFlight: false)
-        }
+    /// FluidAudio's Parakeet folders from builds before Parakeet ran on parakeet.cpp: the App
+    /// Group's and the app's Application Support. The Host deletes them once Parakeet V3's
+    /// GGUF is installed (`ModelManager.removeFluidAudioParakeetIfReplaced`); deleting Parakeet
+    /// removes them too.
+    private var fluidAudioDirectories: [URL] {
+        [
+            containerURL?.appendingPathComponent("FluidAudio", isDirectory: true),
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+                .appendingPathComponent("FluidAudio", isDirectory: true),
+        ].compactMap { $0 }
     }
 
     func modelFilePath(for variant: Variant) -> String? {
-        switch variant {
-        case .parakeet:
-            return parakeetModelDirectory?.path
-        case .base, .baseEn, .hviske, .ekko, .parakeetCpp:
-            return containerURL?.appendingPathComponent(variant.filename).path
-        }
+        containerURL?.appendingPathComponent(variant.filename).path
     }
 
     /// ekko is ready only with its GGUF and every ekko-pnc runtime file on disk.
     func modelIsReady(for variant: Variant) -> Bool {
         switch variant {
-        case .parakeet:
-            return parakeetModelIsReady()
-        case .base, .baseEn, .hviske, .parakeetCpp:
+        case .parakeet, .fluidSpeechPro, .base, .baseEn, .hviske:
             return weightsArePresent(variant)
         case .ekko:
             return weightsArePresent(variant) && punctuationModelIsInstalled
@@ -269,15 +230,21 @@ final class AppGroupModelManager {
         return bytes
     }
 
-    /// Removes a file-backed Speech Model's files. Deleting ekko removes ekko-pnc too: on
-    /// iOS only ekko uses the Punctuation Model, so it is part of what ekko installs and
-    /// downloading ekko again brings it back. Revisit if another Speech Model starts using it.
+    /// Removes a Speech Model's files. Deleting ekko removes ekko-pnc too: on iOS only ekko
+    /// uses the Punctuation Model, so it is part of what ekko installs and downloading ekko
+    /// again brings it back. Revisit if another Speech Model starts using it. Deleting
+    /// Parakeet also removes whatever FluidAudio left of it.
     func deleteFiles(for variant: Variant) {
         if let path = modelFilePath(for: variant) {
             try? FileManager.default.removeItem(atPath: path)
         }
         if variant == .ekko, let directory = punctuationModelDirectory {
             try? FileManager.default.removeItem(at: directory)
+        }
+        if variant == .parakeet {
+            for directory in fluidAudioDirectories {
+                try? FileManager.default.removeItem(at: directory)
+            }
         }
     }
 
@@ -298,9 +265,7 @@ final class AppGroupModelManager {
     /// URLSession: iOS relaunches a terminated app to finish a background download without
     /// initialising React Native, so a session attached from `OnCreate` would never be
     /// recreated on the one launch that exists to file the bytes. The Host attaches it from
-    /// `KeyboardHostRecorder.bootstrap()`, which runs on that launch. Parakeet already
-    /// worked this way for a different reason -- FluidAudio cannot be imported here -- and
-    /// both requests answer over the same shape.
+    /// `KeyboardHostRecorder.bootstrap()`, which runs on that launch.
     func ensureModel(
         variant: Variant,
         onProgress: @escaping (Double) -> Void,
@@ -320,7 +285,7 @@ final class AppGroupModelManager {
         onProgress: @escaping (Double) -> Void,
         onComplete: @escaping (Result<String, Error>) -> Void
     ) {
-        if variant != .parakeet, containerURL == nil {
+        if containerURL == nil {
             onComplete(.failure(NSError(
                 domain: "AppGroupModelManager", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "App Group container unavailable."]
@@ -342,31 +307,10 @@ final class AppGroupModelManager {
         requested.insert(variant.rawValue)
         onProgress(0)
 
-        if variant == .parakeet {
-            // The Host's download coordinator posts in-flight state for the file-backed
-            // Speech Models. FluidAudio posts none, so the requester says it instead.
-            postDownloadState(variant: .parakeet, inFlight: true)
-            NotificationCenter.default.post(
-                name: Self.parakeetEnsureModelNotification,
-                object: nil
-            )
-            return
-        }
-
         NotificationCenter.default.post(
             name: Self.ensureModelNotification,
             object: nil,
             userInfo: ["variant": variant.rawValue]
-        )
-    }
-
-    /// Tells the Host's Dictation Readiness resolver that a download started or stopped.
-    /// Mirror of `ModelDownloadNotification.stateChanged`.
-    private func postDownloadState(variant: Variant, inFlight: Bool) {
-        NotificationCenter.default.post(
-            name: Self.downloadStateChangedNotification,
-            object: nil,
-            userInfo: ["variant": variant.rawValue, "inFlight": inFlight]
         )
     }
 
@@ -407,38 +351,6 @@ final class AppGroupModelManager {
             let message = (note.userInfo?["error"] as? String) ?? "Model download failed."
             self.finish(variant, .failure(NSError(
                 domain: "AppGroupModelManager", code: 2,
-                userInfo: [NSLocalizedDescriptionKey: message]
-            )))
-        }
-
-        // Parakeet answers on its own notification names: it is downloaded by FluidAudio
-        // inside `ParakeetModelManager`, not by the Host's URLSession, and carries no
-        // variant in its userInfo because it can only ever be about Parakeet.
-        NotificationCenter.default.addObserver(
-            forName: Self.parakeetProgressNotification,
-            object: nil, queue: .main
-        ) { [weak self] note in
-            self?.deliverProgress(.parakeet, (note.userInfo?["progress"] as? Double) ?? 0)
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: Self.parakeetReadyNotification,
-            object: nil, queue: .main
-        ) { [weak self] _ in
-            guard let self else { return }
-            self.postDownloadState(variant: .parakeet, inFlight: false)
-            self.finish(.parakeet, .success(self.parakeetModelDirectory?.path ?? ""))
-        }
-
-        NotificationCenter.default.addObserver(
-            forName: Self.parakeetFailedNotification,
-            object: nil, queue: .main
-        ) { [weak self] note in
-            guard let self else { return }
-            let message = (note.userInfo?["error"] as? String) ?? "Parakeet model download failed."
-            self.postDownloadState(variant: .parakeet, inFlight: false)
-            self.finish(.parakeet, .failure(NSError(
-                domain: "AppGroupModelManager", code: 3,
                 userInfo: [NSLocalizedDescriptionKey: message]
             )))
         }

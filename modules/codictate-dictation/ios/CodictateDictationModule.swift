@@ -68,15 +68,10 @@ public final class CodictateDictationModule: Module {
     // changed the Speech Model.
     private static let speechModelChangedNotification = Notification.Name("codictate.speechModel.changed")
 
-    // Mirror of `ParakeetModelNotification.preparing` and its App Group key.
-    private static let parakeetPreparingNotification = Notification.Name("codictate.parakeet.preparing")
-    private static let parakeetPreparingKey = "parakeetPreparing"
-
     private var stateObserver: NSObjectProtocol?
     private var transcriptObserver: NSObjectProtocol?
     private var failureObserver: NSObjectProtocol?
     private var readinessObserver: NSObjectProtocol?
-    private var parakeetPreparingObserver: NSObjectProtocol?
     private var speechModelObserver: NSObjectProtocol?
     private var formattingSettingsObserver: NSObjectProtocol?
     private var formattingProgressObserver: NSObjectProtocol?
@@ -96,7 +91,6 @@ public final class CodictateDictationModule: Module {
             "onModelDownloadEnded",
             "onFormattingModelProgress",
             "onFormattingModelStatus",
-            "onParakeetPreparing",
             "onPreferredModelChange",
             "onFormattingSettingsChange",
             Self.readinessEventName
@@ -248,12 +242,6 @@ public final class CodictateDictationModule: Module {
             Self.readReadiness()
         }
 
-        /// True while the Host prepares Parakeet after an app update and the load has
-        /// run long enough to show. The Host writes, JS reads.
-        Function("isParakeetPreparing") { () -> Bool in
-            UserDefaults(suiteName: Self.appGroupID)?.bool(forKey: Self.parakeetPreparingKey) ?? false
-        }
-
         // MARK: - Transcript formatting
 
         Function("getFormattingModel") { () -> String in
@@ -367,22 +355,6 @@ public final class CodictateDictationModule: Module {
 
         AsyncFunction("deleteModel") { (variantStr: String?) -> Void in
             let variant = AppGroupModelManager.Variant(rawValue: variantStr ?? "") ?? .base
-            if variant == .parakeet {
-                // The Host releases its loaded models first, so nothing holds the files.
-                NotificationCenter.default.post(
-                    name: Notification.Name("codictate.parakeet.reset"),
-                    object: nil
-                )
-                AppGroupModelManager.shared.deleteParakeetFiles()
-                let suite = UserDefaults(suiteName: Self.appGroupID)
-                suite?.removeObject(forKey: "parakeetModelReady")
-                // A re-download gets the after-update Parakeet Preparation again.
-                suite?.removeObject(forKey: "parakeetPreparedBuild")
-                suite?.synchronize()
-                AppGroupModelManager.shared.resetParakeetDownloadState()
-                Self.requestReadinessRecompute()
-                return
-            }
             AppGroupModelManager.shared.deleteFiles(for: variant)
             Self.requestReadinessRecompute()
         }
@@ -390,21 +362,7 @@ public final class CodictateDictationModule: Module {
         AsyncFunction("listModels") { () -> [[String: Any?]] in
             return AppGroupModelManager.Variant.all.map { variant in
                 let ready = AppGroupModelManager.shared.modelIsReady(for: variant)
-                var size: Int64 = 0
-                if variant == .parakeet {
-                    // Report total size of the Parakeet CoreML directory
-                    if let dir = AppGroupModelManager.shared.parakeetModelDirectory,
-                       let enumerator = FileManager.default.enumerator(atPath: dir.path) {
-                        while let file = enumerator.nextObject() as? String {
-                            let fullPath = dir.appendingPathComponent(file).path
-                            if let attrs = try? FileManager.default.attributesOfItem(atPath: fullPath) {
-                                size += (attrs[.size] as? Int64) ?? 0
-                            }
-                        }
-                    }
-                } else {
-                    size = AppGroupModelManager.shared.installedBytes(for: variant)
-                }
+                let size = AppGroupModelManager.shared.installedBytes(for: variant)
                 return [
                     "variant": variant.rawValue,
                     "ready": ready,
@@ -412,7 +370,8 @@ public final class CodictateDictationModule: Module {
                     "label": variant.label,
                     "engine": variant.engine.rawValue,
                     // Language Lock. `supportedLanguages` nil means the full picker;
-                    // `locksLanguageToAutomatic` is Parakeet, which takes no language input.
+                    // `locksLanguageToAutomatic` is Parakeet V3 and Fluid Speech Pro, which
+                    // take no language input.
                     "supportedLanguages": variant.supportedLanguages,
                     "locksLanguageToAutomatic": variant.locksLanguageToAutomatic,
                     "pinnedLanguageId": variant.pinnedLanguageId,
@@ -423,7 +382,7 @@ public final class CodictateDictationModule: Module {
         AsyncFunction("getPreferredModel") { () -> String in
             guard let suite = UserDefaults(suiteName: Self.appGroupID) else { return AppGroupModelManager.Variant.base.rawValue }
             let raw = suite.string(forKey: Self.preferredVariantKey) ?? AppGroupModelManager.Variant.base.rawValue
-            return AppGroupModelManager.Variant(rawValue: raw)?.rawValue ?? AppGroupModelManager.Variant.base.rawValue
+            return AppGroupModelManager.Variant(storedId: raw)?.rawValue ?? AppGroupModelManager.Variant.base.rawValue
         }
 
         AsyncFunction("setPreferredModel") { (variantStr: String?) -> Void in
@@ -506,15 +465,6 @@ public final class CodictateDictationModule: Module {
                 key: Self.formattingModelKey, allowed: ["off", "s1-mini"], defaultValue: "off"
             )
             self?.sendEvent("onFormattingSettingsChange", ["model": model])
-        }
-
-        parakeetPreparingObserver = NotificationCenter.default.addObserver(
-            forName: Self.parakeetPreparingNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            let preparing = (note.userInfo?["preparing"] as? Bool) ?? false
-            self?.sendEvent("onParakeetPreparing", ["preparing": preparing])
         }
 
         formattingProgressObserver = NotificationCenter.default.addObserver(
@@ -685,7 +635,6 @@ public final class CodictateDictationModule: Module {
         if let transcriptObserver { NotificationCenter.default.removeObserver(transcriptObserver) }
         if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
         if let readinessObserver { NotificationCenter.default.removeObserver(readinessObserver) }
-        if let parakeetPreparingObserver { NotificationCenter.default.removeObserver(parakeetPreparingObserver) }
         if let speechModelObserver { NotificationCenter.default.removeObserver(speechModelObserver) }
         if let formattingSettingsObserver { NotificationCenter.default.removeObserver(formattingSettingsObserver) }
         if let formattingProgressObserver { NotificationCenter.default.removeObserver(formattingProgressObserver) }
@@ -695,7 +644,6 @@ public final class CodictateDictationModule: Module {
         transcriptObserver = nil
         failureObserver = nil
         readinessObserver = nil
-        parakeetPreparingObserver = nil
         speechModelObserver = nil
         formattingSettingsObserver = nil
         formattingProgressObserver = nil
