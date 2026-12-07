@@ -224,12 +224,16 @@ struct PanelTouchDiagnostics {
 }
 
 /// Takes the key area's place at the same height and never scrolls: the installed Speech
-/// Models as key-like tiles, two to a row, then a hairline and S1-mini's switch when S1-mini
-/// is downloaded. When they would not fit, the tiles shrink (to `minTileHeight`) instead.
+/// Models as key-like tiles, three to a row, then a hairline and S1-mini's switch when S1-mini
+/// is downloaded. In the 206 pt panel, three rows of 44 pt tiles with their two gaps (148 pt),
+/// S1-mini's row with its gap (50 pt) and the top inset (6 pt) take 204 pt, so up to nine
+/// Speech Models fit at full size. When more would not fit, the tiles shrink (to
+/// `minTileHeight`) instead.
 /// Every point of the panel near a tile or the switch's row belongs to it: the gaps between
 /// tiles split at the middle, and the side and top insets go to the tile beside them.
 final class SpeechModelPanel: UIView {
     static let sideInset: CGFloat = 16
+    static let columns = 3
     static let tileSpacing: CGFloat = 8
     static let tileHeight: CGFloat = 44
     static let minTileHeight: CGFloat = 38
@@ -237,7 +241,7 @@ final class SpeechModelPanel: UIView {
     /// Between the tiles and the footnote or the hairline above S1-mini's row.
     static let sectionGap: CGFloat = 6
     static let formattingRowHeight: CGFloat = 44
-    /// A touch this far from every tile and row (an empty cell beside an odd last tile, the
+    /// A touch this far from every tile and row (an empty cell in a short last row, the
     /// space under a short panel) lands on the panel itself and does nothing.
     static let touchReach: CGFloat = 16
     /// Touch log lines per opening, so a stuck finger cannot flood the log.
@@ -331,8 +335,9 @@ final class SpeechModelPanel: UIView {
         super.layoutSubviews()
         let width = bounds.width
         let contentWidth = width - Self.sideInset * 2
-        let tileWidth = (contentWidth - Self.tileSpacing) / 2
-        let rows = (tiles.count + 1) / 2
+        let columns = Self.columns
+        let tileWidth = (contentWidth - Self.tileSpacing * CGFloat(columns - 1)) / CGFloat(columns)
+        let rows = (tiles.count + columns - 1) / columns
         let footnoteHeight = footnote.map {
             ceil($0.sizeThatFits(CGSize(width: contentWidth, height: .greatestFiniteMagnitude)).height)
         } ?? 0
@@ -340,9 +345,9 @@ final class SpeechModelPanel: UIView {
 
         var y = Self.topInset
         for (index, tile) in tiles.enumerated() {
-            let row = index / 2
-            let column = index % 2
-            // An odd last tile keeps its column's width, left aligned.
+            let row = index / columns
+            let column = index % columns
+            // A short last row keeps its columns' width, left aligned.
             tile.frame = CGRect(
                 x: Self.sideInset + CGFloat(column) * (tileWidth + Self.tileSpacing),
                 y: Self.topInset + CGFloat(row) * (tileHeight + Self.tileSpacing),
@@ -556,12 +561,16 @@ private extension KeyboardPalette {
     }
 }
 
-/// A Speech Model as a key: its name over its languages, on the key fill with the keys'
-/// shadow. The current one is tinted, its name heavier, with a checkmark. Pressing changes
-/// the fill at once, like a key. One its Language Lock rejects is dimmed and says why.
+/// A Speech Model as a key: its name over its hint (maker or languages), on the key fill
+/// with the keys' shadow. The current one is tinted, its name heavier, with a small checkmark
+/// in the top corner. Pressing changes the fill at once, like a key. One its Language Lock
+/// rejects is dimmed and says why. About 118 pt wide in three columns, so the name and hint
+/// shrink a little before they truncate.
 private final class SpeechModelTile: PanelTapControl {
     static let cornerRadius: CGFloat = 10
-    private static let contentInset: CGFloat = 12
+    private static let leadingInset: CGFloat = 10
+    private static let trailingInset: CGFloat = 8
+    private static let checkInset: CGFloat = 6
 
     let optionID: String
     private let isCurrent: Bool
@@ -590,20 +599,22 @@ private final class SpeechModelTile: PanelTapControl {
         layer.shadowOffset = CGSize(width: 0, height: 1)
 
         nameLabel.text = option.name
-        nameLabel.font = UIFont.systemFont(ofSize: 15, weight: option.isCurrent ? .semibold : .medium)
+        nameLabel.font = UIFont.systemFont(ofSize: 14, weight: option.isCurrent ? .semibold : .medium)
         nameLabel.textColor = .label
         nameLabel.lineBreakMode = .byTruncatingTail
-        // A long name shrinks a little before it truncates.
+        // A long name ("Whisper base.en") shrinks a little before it truncates.
         nameLabel.adjustsFontSizeToFitWidth = true
-        nameLabel.minimumScaleFactor = 0.85
+        nameLabel.minimumScaleFactor = 0.8
 
         hintLabel.text = option.hint
-        hintLabel.font = UIFont.systemFont(ofSize: 12, weight: .regular)
+        hintLabel.font = UIFont.systemFont(ofSize: 11, weight: .regular)
         hintLabel.textColor = .secondaryLabel
         hintLabel.lineBreakMode = .byTruncatingTail
+        hintLabel.adjustsFontSizeToFitWidth = true
+        hintLabel.minimumScaleFactor = 0.85
 
         check.image = UIImage(
-            systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+            systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)
         )
         check.tintColor = .systemBlue
         check.contentMode = .center
@@ -619,13 +630,18 @@ private final class SpeechModelTile: PanelTapControl {
             addSubview(view)
         }
         NSLayoutConstraint.activate([
-            text.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.contentInset),
+            text.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.leadingInset),
             text.centerYAnchor.constraint(equalTo: centerYAnchor),
-            text.trailingAnchor.constraint(lessThanOrEqualTo: check.leadingAnchor, constant: -4),
-            check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            check.centerYAnchor.constraint(equalTo: centerYAnchor),
-            check.widthAnchor.constraint(equalToConstant: 16),
+            text.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.trailingInset),
+            check.topAnchor.constraint(equalTo: topAnchor, constant: Self.checkInset),
+            check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.checkInset),
+            check.widthAnchor.constraint(equalToConstant: 12),
+            check.heightAnchor.constraint(equalToConstant: 12),
         ])
+        // The name's line passes beside the corner checkmark; the hint's line runs under it.
+        if option.isCurrent {
+            nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: check.leadingAnchor, constant: -2).isActive = true
+        }
 
         isEnabled = option.isAvailable
         alpha = option.isAvailable ? 1 : 0.4
