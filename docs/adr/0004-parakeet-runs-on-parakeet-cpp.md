@@ -43,7 +43,7 @@ With it the Dictation AU's footprint for a Parakeet turn fell from about **1.3 G
 - **FluidAudio is gone**, with its Swift package, Core ML models, Neural Engine and memory
   gates, the after-update preparation and the first-use copy. Parakeet downloads now show a
   real percentage. On update the old Core ML folders and flags are deleted, but only after
-  Parakeet V3's GGUF is installed and verified, so nobody loses a working Parakeet to a
+  a Parakeet V3 or Fluid Speech Pro GGUF is installed and verified, so nobody loses a working Parakeet to a
   failed download. A stored `parakeet` selection stays Parakeet V3 and needs the new
   download, like any selected but missing Speech Model; nothing falls back to Whisper.
 - **Every In-keyboard turn goes through the Dictation AU.** The keyboard no longer runs any

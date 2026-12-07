@@ -18,6 +18,9 @@ enum ModelDownloadNotification {
     static let ready = Notification.Name("codictate.model.ready")
     /// userInfo: ["variant": String, "error": String]
     static let failed = Notification.Name("codictate.model.failed")
+    /// The Expo module is about to delete a Speech Model's files (`deleteModel`); the Host
+    /// releases any engine holding them. userInfo: ["variant": String]
+    static let willDelete = Notification.Name("codictate.model.willDelete")
     /// The background URLSession has replayed every event it queued while the app was not
     /// running. userInfo: ["identifier": String]. `BackgroundDownloadEvents` answers the
     /// completion handler iOS handed the AppDelegate for that identifier.
@@ -355,9 +358,15 @@ final class ModelManager {
             return nil
         },
         onFileStored: { [weak self] url, _ in
-            if Variant.variant(forRemote: url) == .parakeet {
-                // Parakeet V3's GGUF passed its size and sha256 check: FluidAudio's files go.
-                self?.removeFluidAudioParakeetIfReplaced()
+            if let variant = Variant.variant(forRemote: url) {
+                // Only after `validateFile` passed, so the file on disk is the pinned one.
+                if let pinned = variant.pinnedFile {
+                    self?.recordVerifiedSha256(pinned.sha256, for: variant)
+                }
+                if variant.engine == .parakeet {
+                    // A verified Parakeet V3 or Fluid Speech Pro GGUF: FluidAudio's files go.
+                    self?.removeFluidAudioParakeetIfReplaced()
+                }
                 return
             }
             guard url == FormattingConfiguration.url else { return }
@@ -658,8 +667,11 @@ private extension ModelManager {
 /// now a GGUF, so a user who picked Parakeet keeps it and downloads that GGUF the way any
 /// selected but missing Speech Model is downloaded: the app's first screen fetches it with
 /// its progress, and meanwhile Dictation Readiness blocks with `weightsMissing` (or
-/// `downloadInProgress`), never falling back to another Speech Model. The old files stay
-/// until the GGUF is installed (it passed its size and sha256 check on the way in).
+/// `downloadInProgress`), never falling back to another Speech Model. FluidAudio is gone, so
+/// its files are dead weight whichever Parakeet the user picks: they stay only until a
+/// Parakeet V3 or Fluid Speech Pro GGUF is installed with a verified sha256 (the marker
+/// `onFileStored` writes after `validateFile`'s check), so nobody loses a working Parakeet
+/// to a failed download.
 extension ModelManager {
     private static let legacyDefaultsKeys = ["parakeetModelReady", "parakeetPreparedBuild", "parakeetPreparing"]
 
@@ -689,28 +701,76 @@ extension ModelManager {
         removeFluidAudioParakeetIfReplaced()
     }
 
-    /// Deletes FluidAudio's Parakeet files and flags, but only with Parakeet V3's GGUF
-    /// installed. Cheap when there is nothing left to delete.
-    func removeFluidAudioParakeetIfReplaced() {
-        let fileManager = FileManager.default
+    /// The Speech Models whose verified GGUF makes FluidAudio's files removable.
+    private static let fluidAudioReplacements: [Variant] = [.parakeet, .fluidSpeechPro]
+
+    /// Records the sha256 a Speech Model's installed file was checked against. Any thread.
+    func recordVerifiedSha256(_ sha256: String, for variant: Variant) {
         let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName)
-        let leftovers = fluidAudioDirectories.filter { fileManager.fileExists(atPath: $0.path) }
-        let staleKeys = Self.legacyDefaultsKeys.filter { suite?.object(forKey: $0) != nil }
-        guard !leftovers.isEmpty || !staleKeys.isEmpty else { return }
-        guard modelIsReady(for: .parakeet) else {
-            NSLog("[ModelManager] Keeping FluidAudio's Parakeet until Parakeet V3's GGUF is installed")
+        suite?.set(sha256, forKey: SpeechModelCatalog.verifiedSha256Key(for: variant))
+        suite?.synchronize()
+    }
+
+    /// The file is on disk at its pinned size and its recorded sha256 is the pin.
+    private func hasVerifiedInstall(_ variant: Variant) -> Bool {
+        guard let pinned = variant.pinnedFile, weightsArePresent(variant) else { return false }
+        let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName)
+        return suite?.string(forKey: SpeechModelCatalog.verifiedSha256Key(for: variant)) == pinned.sha256
+    }
+
+    /// Deletes FluidAudio's Parakeet files and flags, but only with a Parakeet V3 or Fluid
+    /// Speech Pro GGUF installed and its sha256 verified. A GGUF installed before the marker
+    /// existed (the parakeet_cpp test build, which checked it on the way in too) is hashed
+    /// once, off the main thread, and the result recorded either way, so it never repeats.
+    /// Cheap when there is nothing left to delete. Any thread.
+    func removeFluidAudioParakeetIfReplaced() {
+        guard fluidAudioLeftoversExist else { return }
+        if Self.fluidAudioReplacements.contains(where: hasVerifiedInstall) {
+            deleteFluidAudioLeftovers()
             return
         }
-        for directory in leftovers {
+        let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName)
+        let unchecked = Self.fluidAudioReplacements.filter {
+            weightsArePresent($0)
+                && suite?.string(forKey: SpeechModelCatalog.verifiedSha256Key(for: $0)) == nil
+        }
+        guard !unchecked.isEmpty else {
+            NSLog("[ModelManager] Keeping FluidAudio's Parakeet until a Parakeet V3 or Fluid Speech Pro GGUF is verified")
+            return
+        }
+        DispatchQueue.global(qos: .utility).async { [self] in
+            for variant in unchecked {
+                guard let path = modelFilePath(for: variant) else { continue }
+                // "" for an unreadable file: checked, and not the pin.
+                recordVerifiedSha256(Self.sha256(URL(fileURLWithPath: path)) ?? "", for: variant)
+            }
+            if Self.fluidAudioReplacements.contains(where: hasVerifiedInstall) {
+                deleteFluidAudioLeftovers()
+            } else {
+                NSLog("[ModelManager] Keeping FluidAudio's Parakeet: no installed GGUF matches its pin")
+            }
+        }
+    }
+
+    private var fluidAudioLeftoversExist: Bool {
+        let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName)
+        return fluidAudioDirectories.contains { FileManager.default.fileExists(atPath: $0.path) }
+            || Self.legacyDefaultsKeys.contains { suite?.object(forKey: $0) != nil }
+    }
+
+    private func deleteFluidAudioLeftovers() {
+        let fileManager = FileManager.default
+        for directory in fluidAudioDirectories where fileManager.fileExists(atPath: directory.path) {
             do {
                 try fileManager.removeItem(at: directory)
-                NSLog("[ModelManager] Deleted \(directory.path) (replaced by Parakeet V3's GGUF)")
+                NSLog("[ModelManager] Deleted \(directory.path) (replaced by a verified Parakeet GGUF)")
             } catch {
                 // Tried again at the next launch.
                 NSLog("[ModelManager] Could not delete \(directory.path): \(error.localizedDescription)")
             }
         }
-        for key in staleKeys { suite?.removeObject(forKey: key) }
+        let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName)
+        for key in Self.legacyDefaultsKeys { suite?.removeObject(forKey: key) }
         suite?.synchronize()
     }
 }

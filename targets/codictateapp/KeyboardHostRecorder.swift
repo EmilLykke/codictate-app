@@ -92,15 +92,14 @@ private final class TranscriptionRouter {
             engine: { [parakeet, whisper, cohere, ekko] variant in
                 switch variant.engine {
                 case .parakeet:
-                    parakeet.activeVariant = variant
-                    return parakeet
+                    return parakeet.running(variant)
                 case .whisper:
                     whisper.activeVariant = variant
                     return whisper
                 case .cohere:
                     return cohere
                 case .ekko:
-                    return ekko
+                    return ekko.running(.ekko)
                 }
             },
             punctuation: punctuation,
@@ -121,6 +120,23 @@ private final class TranscriptionRouter {
             ekko.unload()
             parakeet.unload()
         }
+        // The user is deleting a Speech Model: nothing may keep its files loaded. Each unload
+        // runs after any transcription already queued on that engine.
+        NotificationCenter.default.addObserver(
+            forName: ModelDownloadNotification.willDelete,
+            object: nil,
+            queue: .main
+        ) { [parakeet = self.parakeet, whisper = self.whisper, cohere = self.cohere, ekko = self.ekko] note in
+            guard let raw = note.userInfo?["variant"] as? String,
+                  let variant = ModelManager.Variant(storedId: raw) else { return }
+            NSLog("[KeyboardHost] Releasing \(variant.rawValue) before it is deleted")
+            switch variant.engine {
+            case .parakeet: parakeet.unload()
+            case .whisper: whisper.unload()
+            case .cohere: cohere.unload()
+            case .ekko: ekko.unload()
+            }
+        }
     }
 
     /// Starts loading the Speech Model when recording starts, so the load runs while the
@@ -129,15 +145,14 @@ private final class TranscriptionRouter {
     /// Whisper and hviske are not warmed. Fire-and-forget; recording never waits on it.
     func warmUpForRecording(suite: UserDefaults) {
         let preferred = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey) ?? "base"
-        let variant = ModelManager.Variant(rawValue: preferred) ?? .base
+        let variant = ModelManager.Variant(storedId: preferred) ?? .base
         switch variant.engine {
         case .parakeet:
             guard ModelManager.shared.modelIsReady(for: variant) else { return }
             let parakeet = parakeet
-            parakeet.activeVariant = variant
             Task {
                 do {
-                    try await parakeet.warmUp()
+                    try await parakeet.warmUp(variant: variant)
                 } catch {
                     NSLog("[KeyboardHost] \(variant.rawValue) warm-up failed: \(error.localizedDescription)")
                 }
@@ -147,7 +162,7 @@ private final class TranscriptionRouter {
             let ekko = ekko
             Task {
                 do {
-                    try await ekko.warmUp()
+                    try await ekko.warmUp(variant: .ekko)
                 } catch {
                     NSLog("[KeyboardHost] ekko warm-up failed: \(error.localizedDescription)")
                 }
@@ -164,7 +179,7 @@ private final class TranscriptionRouter {
         let source = suite.string(forKey: KeyboardDictationBridge.sourceKey)
             ?? KeyboardDictationBridge.sourceHost
         let preferred = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey) ?? "base"
-        let variant = ModelManager.Variant(rawValue: preferred) ?? .base
+        let variant = ModelManager.Variant(storedId: preferred) ?? .base
         let storedLanguageId = suite.string(forKey: KeyboardDictationBridge.transcriptionLanguageKey)
             ?? ModelManager.Variant.automaticLanguageId
         let pipeline = pipeline(suite: suite)

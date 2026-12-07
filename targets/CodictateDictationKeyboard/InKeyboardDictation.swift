@@ -74,9 +74,10 @@ final class InKeyboardDictation {
     // MARK: - Eligibility
 
     /// The Speech Model selected in the App Group: the Host's default `base` when unset
-    /// (`TranscriptionRouter`, `DictationReadiness`), nil when the id is unknown.
+    /// (`TranscriptionRouter`, `DictationReadiness`), a retired id as the Speech Model it now
+    /// is (the Host may not have rewritten it yet), nil when the id is unknown.
     static func selectedVariant(suite: UserDefaults?) -> SpeechModelCatalog.Variant? {
-        SpeechModelCatalog.Variant(rawValue: suite?.string(forKey: KbdSuite.preferredVariantKey) ?? "base")
+        SpeechModelCatalog.Variant(storedId: suite?.string(forKey: KbdSuite.preferredVariantKey) ?? "base")
     }
 
     /// Whether this tap may use the In-keyboard path, with the reason when it may not.

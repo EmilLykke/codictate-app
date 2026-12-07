@@ -101,12 +101,15 @@ final class DictationAUSpeech: @unchecked Sendable {
 
     // MARK: - On the chain
 
-    private func base(_ engine: Variant.Engine) -> TranscriptionEngine {
-        switch engine {
-        case .parakeet: return parakeet
-        case .whisper: return whisper
+    /// The engine that runs `variant`, set up for it.
+    private func base(_ variant: Variant) -> TranscriptionEngine {
+        switch variant.engine {
+        case .parakeet: return parakeet.running(variant)
+        case .whisper:
+            whisper.activeVariant = variant
+            return whisper
         case .cohere: return cohere
-        case .ekko: return ekko
+        case .ekko: return ekko.running(variant)
         }
     }
 
@@ -123,13 +126,11 @@ final class DictationAUSpeech: @unchecked Sendable {
 
     /// Loads `variant`, freeing another engine's model first, and logs how long it took.
     fileprivate func load(_ variant: Variant) async throws {
-        let engine = base(variant.engine)
         if let loaded = loadedVariant, loaded.engine != variant.engine {
             free(loaded.engine)
             AppGroupLog.write("[DictationAU] \(loaded.rawValue) unloaded for \(variant.rawValue)")
         }
-        if variant.engine == .whisper { whisper.activeVariant = variant }
-        if variant.engine == .parakeet { parakeet.activeVariant = variant }
+        let engine = base(variant)
         if loadedVariant == variant {
             AppGroupLog.write("[DictationAU] \(variant.rawValue) already loaded (warm) on \(deviceLabel)")
             return
@@ -148,7 +149,7 @@ final class DictationAUSpeech: @unchecked Sendable {
 
     fileprivate func transcribe(_ variant: Variant, wavPath: String, languageId: String) async throws -> String {
         try await load(variant)
-        let engine = base(variant.engine)
+        let engine = base(variant)
         let audioSeconds = Self.audioSeconds(wavPath) ?? 0
         let started = Date()
         let text = try await withGPUFallback(variant, "transcription") {

@@ -6,6 +6,7 @@
 // the framework's Headers/.
 #import <parakeet/parakeet_capi.h>
 
+#include <atomic>
 #include <mutex>
 #include <stdlib.h>
 #include <vector>
@@ -62,6 +63,11 @@ static NSString *EkkoString(const char *text, NSString *fallback) {
     NSString *_loadedModelPath;
     /// What `usesGPU` was for the loaded model.  Guarded by `_lock`.
     BOOL _loadedWithGPU;
+    /// `usesGPU`.  Atomic rather than under `_lock`: the Dictation AU writes it from its own
+    /// thread, and a setter taking `_lock` would wait out a load or transcription that holds it
+    /// for seconds.  A load reads it once, under `_lock`, so it sees the whole new value or the
+    /// old one, and a change applies from the next load.
+    std::atomic<bool> _usesGPU;
     std::mutex _lock;
 }
 
@@ -69,10 +75,18 @@ static NSString *EkkoString(const char *text, NSString *fallback) {
     self = [super init];
     if (self) {
         _ctx = nullptr;
-        self.usesGPU = YES;
+        _usesGPU.store(true);
         self.attentionContext = @"128";
     }
     return self;
+}
+
+- (BOOL)usesGPU {
+    return _usesGPU.load() ? YES : NO;
+}
+
+- (void)setUsesGPU:(BOOL)usesGPU {
+    _usesGPU.store(usesGPU == YES);
 }
 
 - (BOOL)isLoaded {
@@ -87,7 +101,7 @@ static NSString *EkkoString(const char *text, NSString *fallback) {
 
 - (BOOL)loadModelAtPath:(NSString *)path error:(NSError **)error {
     std::lock_guard<std::mutex> guard(_lock);
-    const BOOL wantGPU = self.usesGPU;
+    const BOOL wantGPU = _usesGPU.load() ? YES : NO;
     if (_ctx && [_loadedModelPath isEqualToString:path] && _loadedWithGPU == wantGPU) return YES;
     [self unloadLocked];
 

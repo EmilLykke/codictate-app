@@ -27,6 +27,14 @@ enum SpeechModelCatalog {
         /// (`ModelManager.migrateSpeechModelsIfNeeded`).
         static let retiredIds: [String: Variant] = ["parakeet_cpp": .parakeet]
 
+        /// A stored id as a Speech Model, retired ids included, so a reader never depends on
+        /// the Host having rewritten the selection yet. Use it wherever `preferredModelVariant`
+        /// is read; nil for an id no build ever wrote.
+        init?(storedId: String) {
+            guard let variant = Variant(rawValue: storedId) ?? Self.retiredIds[storedId] else { return nil }
+            self = variant
+        }
+
         /// The Transcription Language id meaning "let the Speech Model decide".
         static let automaticLanguageId = "auto"
 
@@ -253,6 +261,14 @@ enum SpeechModelCatalog {
     static func weightsArePresent(_ variant: Variant) -> Bool {
         guard let path = weightsPath(for: variant) else { return false }
         return fileSize(URL(fileURLWithPath: path)) >= variant.minBytes
+    }
+
+    /// App Group key holding the sha256 the Host last checked a pinned Speech Model's installed
+    /// file against: the pin, written once the download passed `validateFile`, or what an
+    /// older install actually hashed to. Cleared when the Speech Model is deleted
+    /// (`AppGroupModelManager.deleteFiles` writes the same key).
+    static func verifiedSha256Key(for variant: Variant) -> String {
+        "speechModelVerifiedSha256.\(variant.rawValue)"
     }
 
     /// The folder holding ekko-pnc's runtime files, which `PunctuationRestorer` opens.

@@ -159,6 +159,12 @@ final class AppGroupModelManager {
     private static let progressNotification = Notification.Name("codictate.model.progress")
     private static let readyNotification = Notification.Name("codictate.model.ready")
     private static let failedNotification = Notification.Name("codictate.model.failed")
+    private static let willDeleteNotification = Notification.Name("codictate.model.willDelete")
+
+    /// Mirror of `SpeechModelCatalog.verifiedSha256Key`.
+    private static func verifiedSha256Key(for variant: Variant) -> String {
+        "speechModelVerifiedSha256.\(variant.rawValue)"
+    }
 
     private typealias Waiter = (
         onProgress: (Double) -> Void,
@@ -234,7 +240,24 @@ final class AppGroupModelManager {
     /// uses the Punctuation Model, so it is part of what ekko installs and downloading ekko
     /// again brings it back. Revisit if another Speech Model starts using it. Deleting
     /// Parakeet also removes whatever FluidAudio left of it.
+    ///
+    /// First the Host releases any engine holding the files (`willDelete`, observed by its
+    /// `TranscriptionRouter`), and a pending download request for the Speech Model is
+    /// answered as failed. The Dictation AU, which only the keyboard can message, keeps its
+    /// mapping until the keyboard tears it down; the file stays readable to it until then.
     func deleteFiles(for variant: Variant) {
+        NotificationCenter.default.post(
+            name: Self.willDeleteNotification,
+            object: nil,
+            userInfo: ["variant": variant.rawValue]
+        )
+        onMain {
+            self.finish(variant, .failure(NSError(
+                domain: "AppGroupModelManager", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "\(variant.label) was deleted."]
+            )))
+        }
+        UserDefaults(suiteName: groupID)?.removeObject(forKey: Self.verifiedSha256Key(for: variant))
         if let path = modelFilePath(for: variant) {
             try? FileManager.default.removeItem(atPath: path)
         }

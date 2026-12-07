@@ -9,7 +9,7 @@ import Foundation
 ///   Raw Transcript that is lowercase and unpunctuated, exactly what ekko said; Punctuation
 ///   Restoration runs after the engine.
 /// - `.parakeet`: Parakeet V3 (NVIDIA's original) or Fluid Speech Pro (FluidVoice's
-///   fine-tune), whichever `activeVariant` names: desktop's default slices, the model's own
+///   fine-tune), whichever the call names: desktop's default slices, the model's own
 ///   attention (no `PARAKEET_ATT_CONTEXT`), and punctuated text that nothing rewrites but
 ///   S1-mini. A switch between the two loads the other GGUF in place of the first.
 ///   `[Parakeet]` timing lines go to keyboard.log.
@@ -18,23 +18,21 @@ import Foundation
 /// order, one at a time: never the whole recording in one call, since the model's memory
 /// grows with the square of the audio's length. A silent recording returns "".
 ///
-/// The model is loaded once and held, like CohereEngine's. `warmUp()` loads it ahead of a
+/// The Speech Model is an argument of every call, never state on the engine, so a warm-up for
+/// one turn cannot change the GGUF a transcription already running reads. The pipeline gets a
+/// `TranscriptionEngine` bound to one Speech Model from `running(_:)`.
+///
+/// The model is loaded once and held, like CohereEngine's. `warmUp(variant:)` loads it ahead of a
 /// Dictation turn, for example while the user speaks; a `transcribe()` that arrives meanwhile
 /// waits for that load instead of starting another. Thanks to our parakeet.cpp patch the GGUF
 /// is memory-mapped, and on Metal the mapping is the weight buffer, so a load costs little
 /// memory and time (docs/adr/0004-parakeet-runs-on-parakeet-cpp.md).
-final class ParakeetCppEngine: TranscriptionEngine {
+final class ParakeetCppEngine {
 
     private static let sampleRate = 16_000
 
     /// `.ekko` or `.parakeet`.
     let engine: SpeechModelCatalog.Variant.Engine
-    /// The Speech Model the next load and transcription use. Fixed to `.ekko` for ekko's
-    /// engine; Parakeet V3 or Fluid Speech Pro for Parakeet's, set by the caller before a
-    /// turn like `WhisperEngine.activeVariant`.
-    var activeVariant: SpeechModelCatalog.Variant {
-        didSet { precondition(activeVariant.engine == engine, "\(activeVariant) does not run on \(engine)") }
-    }
     /// Resolves the GGUF on disk, downloading it if the caller does that.
     private let modelPath: ModelPathProvider
     private let bridge = EkkoBridge()
@@ -52,7 +50,6 @@ final class ParakeetCppEngine: TranscriptionEngine {
         precondition(engine == .ekko || engine == .parakeet, "parakeet.cpp runs ekko and Parakeet only")
         self.engine = engine
         self.modelPath = modelPath
-        activeVariant = engine == .ekko ? .ekko : .parakeet
         queue = DispatchQueue(label: "com.codictate.parakeetcpp.\(engine.rawValue)", qos: .userInitiated)
         if engine == .parakeet {
             bridge.attentionContext = nil
@@ -66,11 +63,18 @@ final class ParakeetCppEngine: TranscriptionEngine {
         engine == .ekko ? .ekko : .defaults
     }
 
+    /// This engine as the pipeline sees it, running `variant` (`.ekko` for ekko's engine,
+    /// Parakeet V3 or Fluid Speech Pro for Parakeet's).
+    func running(_ variant: SpeechModelCatalog.Variant) -> TranscriptionEngine {
+        precondition(variant.engine == engine, "\(variant) does not run on \(engine)")
+        return Bound(engine: self, variant: variant)
+    }
+
     /// `languageId` is ignored: the Language Lock pins ekko to Danish before a turn starts, and
     /// Parakeet V3 and Fluid Speech Pro take no language.
-    func transcribe(wavPath: String, languageId: String) async throws -> String {
+    func transcribe(wavPath: String, languageId: String, variant: SpeechModelCatalog.Variant) async throws -> String {
+        precondition(variant.engine == engine, "\(variant) does not run on \(engine)")
         let started = Date()
-        let variant = activeVariant
         let path = try await modelPath(variant)
         let samples = try Self.readSamples(wavPath: wavPath)
         let audioSeconds = Double(samples.count) / Double(Self.sampleRate)
@@ -129,8 +133,8 @@ final class ParakeetCppEngine: TranscriptionEngine {
         return transcript
     }
 
-    func warmUp() async throws {
-        let variant = activeVariant
+    func warmUp(variant: SpeechModelCatalog.Variant) async throws {
+        precondition(variant.engine == engine, "\(variant) does not run on \(engine)")
         try await preload(modelPath: modelPath(variant), variant: variant)
     }
 
@@ -171,6 +175,25 @@ final class ParakeetCppEngine: TranscriptionEngine {
     }
 
     // MARK: - Private
+
+    /// One Speech Model on this engine, captured when the turn asked for it.
+    private final class Bound: TranscriptionEngine {
+        let engine: ParakeetCppEngine
+        let variant: SpeechModelCatalog.Variant
+
+        init(engine: ParakeetCppEngine, variant: SpeechModelCatalog.Variant) {
+            self.engine = engine
+            self.variant = variant
+        }
+
+        func transcribe(wavPath: String, languageId: String) async throws -> String {
+            try await engine.transcribe(wavPath: wavPath, languageId: languageId, variant: variant)
+        }
+
+        func warmUp() async throws {
+            try await engine.warmUp(variant: variant)
+        }
+    }
 
     private func onQueue<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in

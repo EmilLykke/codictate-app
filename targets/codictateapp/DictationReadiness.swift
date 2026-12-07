@@ -45,7 +45,7 @@ final class DictationReadiness {
 
         let rawVariant = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey)
             ?? ModelManager.Variant.base.rawValue
-        let variant = ModelManager.Variant(rawValue: rawVariant) ?? .base
+        let variant = ModelManager.Variant(storedId: rawVariant) ?? .base
         let storedLanguageId = suite.string(forKey: KeyboardDictationBridge.transcriptionLanguageKey)
             ?? ModelManager.Variant.automaticLanguageId
         // The same resolution the engine applies, so the published verdict describes the
