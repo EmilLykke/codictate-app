@@ -118,14 +118,6 @@ final class DictationReadiness {
             self.publish()
         }
 
-        for name in [ParakeetModelNotification.ready, ParakeetModelNotification.failed] {
-            NotificationCenter.default.addObserver(
-                forName: name, object: nil, queue: .main
-            ) { [weak self] _ in
-                self?.publish()
-            }
-        }
-
         NotificationCenter.default.addObserver(
             forName: UIApplication.didBecomeActiveNotification,
             object: nil, queue: .main

@@ -1,8 +1,7 @@
-import AVFoundation
 import Darwin
 import Foundation
 
-/// Abstraction over ASR backends (Parakeet, Whisper, cohere, ekko).
+/// Abstraction over ASR backends (Parakeet and ekko on parakeet.cpp, Whisper, cohere).
 /// Conforming types must be safe to call from any thread; the router
 /// serializes access so only one transcription runs at a time.
 ///
@@ -13,8 +12,8 @@ import Foundation
 /// its own boundary -- Parakeet takes no language input, Whisper maps the id to a
 /// whisper code, and cohere pins Danish.
 ///
-/// Every engine but Parakeet is compiled into the Host and the Dictation AU
-/// (`CodictateFormattingAU`) too, which runs it for the keyboard's In-keyboard path. The
+/// Every engine is compiled into the Host and the Dictation AU (`CodictateFormattingAU`)
+/// too, which runs it for the keyboard's In-keyboard path. The
 /// engines never download: each is handed a `ModelPathProvider`, which in the Host may
 /// download and in the AU only finds the file.
 protocol TranscriptionEngine: AnyObject {
@@ -37,7 +36,7 @@ enum TranscriptionEngineError: LocalizedError {
     var errorDescription: String? { "No speech detected." }
 }
 
-/// Speech Model timing lines for on-device comparisons (`[ParakeetCpp]`, `[ParakeetFA]`),
+/// Speech Model timing lines for on-device measurements (`[Parakeet]`),
 /// appended to `<App Group>/Library/Logs/keyboard.log` in the same line shape as the keyboard's
 /// and the Dictation AU's `AppGroupLog`, so the Host's timings land in the one file pulled from
 /// a device. Here because the Host does not compile `AppGroupLog.swift` (adding it means a
@@ -92,12 +91,5 @@ enum SpeechTimingLog {
             return String(format: "[footprint ?, available %.1f MB]", available)
         }
         return String(format: "[footprint %.1f MB, available %.1f MB]", Double(info.phys_footprint) / megabyte, available)
-    }
-
-    /// The recording's length in seconds; 0 when it cannot be read as audio.
-    static func audioSeconds(wavPath: String) -> Double {
-        guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: wavPath)),
-              file.fileFormat.sampleRate > 0 else { return 0 }
-        return Double(file.length) / file.fileFormat.sampleRate
     }
 }

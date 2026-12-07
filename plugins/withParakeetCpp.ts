@@ -3,8 +3,9 @@
 /**
  * Expo config plugin: withParakeetCpp
  *
- * Vendors the pinned parakeet.xcframework (ekko's ASR runtime) into ios/vendor/
- * and links and embeds it, with Code Sign On Copy, in the main app target only.
+ * Vendors the pinned parakeet.xcframework (the runtime for Parakeet V3, Fluid Speech Pro
+ * and ekko, built with third-party/parakeet.cpp/0001-mmap-weights-zero-copy-metal.patch)
+ * into ios/vendor/ and links and embeds it, with Code Sign On Copy, in the main app target only.
  * It is a dynamic framework whose only exports are `parakeet_capi_*`; its ggml
  * stays private, so it lives beside crispasr's and llama's without either
  * binding to the other. Import it as `#import <parakeet/parakeet_capi.h>`.

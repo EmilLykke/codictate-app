@@ -468,12 +468,6 @@ final class DictationKeyboardView: UIView {
         }
     }
 
-    /// Parakeet is loading in this keyboard process for long enough to be a first-time compile.
-    /// Shown inside the idle Dictate button (dimmed mic, small spinner), never as text.
-    func setPreparing(_ preparing: Bool) {
-        pill.setPreparing(preparing)
-    }
-
     /// RMS of the latest captured buffer (In-keyboard path only).
     func setInputLevels(_ levels: [Float]) {
         pill.setInputLevels(levels)

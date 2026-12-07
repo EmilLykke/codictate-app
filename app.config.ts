@@ -1,7 +1,6 @@
 import "tsx/cjs";
 import { ExpoConfig } from "expo/config";
 import withKeyboardExtension from "./plugins/withKeyboardExtension";
-import withFluidAudio from "./plugins/withFluidAudio";
 import withCrispASR from "./plugins/withCrispASR";
 import withLlama from "./plugins/withLlama";
 import withFormattingAU from "./plugins/withFormattingAU";
@@ -136,18 +135,15 @@ const config: ExpoConfig = {
 // withKeyboardExtension, which rewrites the app target's HEADER_SEARCH_PATHS and
 // FRAMEWORK_SEARCH_PATHS wholesale on every prebuild; withCrispASR appends the
 // crispasr entries to whatever it leaves behind. withParakeetCpp and
-// withOnnxRuntime (ekko and ekko-pnc) sit inside it for the same reason.
-// withFluidAudio sits inside withKeyboardExtension too, so it runs after the
-// keyboard extension target exists and can link FluidAudio to it.
+// withOnnxRuntime (parakeet.cpp for Parakeet V3, Fluid Speech Pro and ekko;
+// onnxruntime for ekko-pnc) sit inside it for the same reason.
 // withFormattingAU (the Dictation AU) is innermost, so it runs last: it links the
 // crispasr, llama, parakeet and onnxruntime references the other plugins add (were it
 // first, they would find a reference and skip embedding their framework in the app),
 // and it needs the keyboard target and the app's shared sources that
 // withKeyboardExtension adds.
 export default withKeyboardExtension(
-  withFluidAudio(
-    withCrispASR(
-      withLlama(withParakeetCpp(withOnnxRuntime(withFormattingAU(config)))),
-    ),
+  withCrispASR(
+    withLlama(withParakeetCpp(withOnnxRuntime(withFormattingAU(config)))),
   ),
 );

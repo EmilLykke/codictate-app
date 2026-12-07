@@ -16,14 +16,13 @@ final class DictationAUViewController: AUViewController, AUAudioUnitFactory {
 
     func createAudioUnit(with componentDescription: AudioComponentDescription) throws -> AUAudioUnit {
         let unit = try DictationAU(componentDescription: componentDescription)
-        AppGroupLog.write("[DictationAU] Audio unit created \(DictationAUMemory.current())")
+        AppGroupLog.write("[DictationAU] Audio unit created \(ProcessMemory.current())")
         return unit
     }
 }
 
-/// An Audio Unit the keyboard hosts for its message channel, which runs the Speech Models
-/// (all but Parakeet, which the keyboard runs itself) and S1-mini in this extension's
-/// process. It passes audio through unchanged, so a music app that lists it as an effect
+/// An Audio Unit the keyboard hosts for its message channel, which runs every Speech Model
+/// and S1-mini in this extension's process. It passes audio through unchanged, so a music app that lists it as an effect
 /// gets a bypass rather than an error.
 final class DictationAU: AUAudioUnit {
     private var inputBusArray: AUAudioUnitBusArray!

@@ -1,35 +1,42 @@
 import Foundation
 
-/// The Danish ekko Speech Model (RyeAI ekko-v1-tiny, q5_0) on parakeet.cpp. A port of
-/// desktop's ekko Speech Engine Adapter (codictate `ekko-engine.ts`), in-process through
-/// EkkoBridge instead of one `parakeet-cli` per slice.
+/// The Speech Models parakeet.cpp runs, in-process through EkkoBridge (parakeet.cpp's C API,
+/// first bridged for ekko). One instance per engine, each holding its own model:
 ///
-/// Codictate cuts the recording itself (`AudioSlicer` with `.ekko`, as desktop does) and
-/// transcribes slice by slice, in order, one at a time: never the whole recording in one call,
-/// since the model's memory grows with the square of the audio's length. The result is the Raw
-/// Transcript, lowercase and unpunctuated, exactly what ekko said; Punctuation Restoration
-/// runs after the engine. A silent recording returns "".
+/// - `.ekko`: the Danish ekko (RyeAI ekko-v1-tiny, q5_0). A port of desktop's ekko Speech
+///   Engine Adapter (codictate `ekko-engine.ts`), in-process instead of one `parakeet-cli`
+///   per slice: ekko's slices (`AudioSlicer.Options.ekko`), its attention context (128), and a
+///   Raw Transcript that is lowercase and unpunctuated, exactly what ekko said; Punctuation
+///   Restoration runs after the engine.
+/// - `.parakeet`: Parakeet V3 (NVIDIA's original) or Fluid Speech Pro (FluidVoice's
+///   fine-tune), whichever `activeVariant` names: desktop's default slices, the model's own
+///   attention (no `PARAKEET_ATT_CONTEXT`), and punctuated text that nothing rewrites but
+///   S1-mini. A switch between the two loads the other GGUF in place of the first.
+///   `[Parakeet]` timing lines go to keyboard.log.
 ///
-/// The model is loaded once and held, like CohereEngine's. `warmUp()` or `preload(modelPath:)`
-/// loads it ahead of a Dictation turn, for example while the user speaks; a `transcribe()` that
-/// arrives meanwhile waits for that load instead of starting another.
+/// Codictate cuts the recording itself (`AudioSlicer`) and transcribes slice by slice, in
+/// order, one at a time: never the whole recording in one call, since the model's memory
+/// grows with the square of the audio's length. A silent recording returns "".
 ///
-/// The same engine runs the Parakeet TDT v3 GGUF experiment (`.parakeetCpp`) on its own
-/// instance: that GGUF instead, desktop's default slices (no ekko pause rule), the model's own
-/// attention (no `PARAKEET_ATT_CONTEXT`), and `[ParakeetCpp]` timing lines in keyboard.log.
-/// Its text is already punctuated; Punctuation Restoration never runs on it.
-final class EkkoEngine: TranscriptionEngine {
-
-    /// ekko is Danish only and parakeet.cpp takes no language for it, so the language is
-    /// pinned here for callers and never passed on.
-    static let pinnedLanguageId = "da"
+/// The model is loaded once and held, like CohereEngine's. `warmUp()` loads it ahead of a
+/// Dictation turn, for example while the user speaks; a `transcribe()` that arrives meanwhile
+/// waits for that load instead of starting another. Thanks to our parakeet.cpp patch the GGUF
+/// is memory-mapped, and on Metal the mapping is the weight buffer, so a load costs little
+/// memory and time (docs/adr/0004-parakeet-runs-on-parakeet-cpp.md).
+final class ParakeetCppEngine: TranscriptionEngine {
 
     private static let sampleRate = 16_000
 
-    /// Resolves the ekko GGUF on disk, downloading it if the caller does that.
+    /// `.ekko` or `.parakeet`.
+    let engine: SpeechModelCatalog.Variant.Engine
+    /// The Speech Model the next load and transcription use. Fixed to `.ekko` for ekko's
+    /// engine; Parakeet V3 or Fluid Speech Pro for Parakeet's, set by the caller before a
+    /// turn like `WhisperEngine.activeVariant`.
+    var activeVariant: SpeechModelCatalog.Variant {
+        didSet { precondition(activeVariant.engine == engine, "\(activeVariant) does not run on \(engine)") }
+    }
+    /// Resolves the GGUF on disk, downloading it if the caller does that.
     private let modelPath: ModelPathProvider
-    /// `.ekko`, or `.parakeetCpp` for the Parakeet TDT v3 GGUF experiment.
-    private let variant: SpeechModelCatalog.Variant
     private let bridge = EkkoBridge()
     /// Every load, transcription and unload runs here, one at a time and in arrival order.
     private let queue: DispatchQueue
@@ -41,25 +48,29 @@ final class EkkoEngine: TranscriptionEngine {
         set { bridge.usesGPU = newValue }
     }
 
-    init(variant: SpeechModelCatalog.Variant = .ekko, modelPath: @escaping ModelPathProvider) {
-        self.variant = variant
+    init(engine: SpeechModelCatalog.Variant.Engine, modelPath: @escaping ModelPathProvider) {
+        precondition(engine == .ekko || engine == .parakeet, "parakeet.cpp runs ekko and Parakeet only")
+        self.engine = engine
         self.modelPath = modelPath
-        queue = DispatchQueue(label: "com.codictate.\(variant.rawValue)", qos: .userInitiated)
-        if variant == .parakeetCpp {
+        activeVariant = engine == .ekko ? .ekko : .parakeet
+        queue = DispatchQueue(label: "com.codictate.parakeetcpp.\(engine.rawValue)", qos: .userInitiated)
+        if engine == .parakeet {
             bridge.attentionContext = nil
         }
     }
 
-    private var logsTimings: Bool { variant == .parakeetCpp }
+    /// `[Parakeet]` timing lines, for Parakeet V3 and Fluid Speech Pro only.
+    private var logsTimings: Bool { engine == .parakeet }
 
     private var sliceOptions: AudioSlicer.Options {
-        variant == .ekko ? .ekko : .defaults
+        engine == .ekko ? .ekko : .defaults
     }
 
     /// `languageId` is ignored: the Language Lock pins ekko to Danish before a turn starts, and
-    /// Parakeet TDT v3 takes no language.
+    /// Parakeet V3 and Fluid Speech Pro take no language.
     func transcribe(wavPath: String, languageId: String) async throws -> String {
         let started = Date()
+        let variant = activeVariant
         let path = try await modelPath(variant)
         let samples = try Self.readSamples(wavPath: wavPath)
         let audioSeconds = Double(samples.count) / Double(Self.sampleRate)
@@ -67,11 +78,11 @@ final class EkkoEngine: TranscriptionEngine {
             try AudioSlicer.plan(samples: $0, sampleRate: Self.sampleRate, options: sliceOptions)
         }
         guard !slices.isEmpty else {
-            NSLog("[EkkoEngine] No speech detected (0 slices)")
+            NSLog("[ParakeetCppEngine] \(variant.rawValue): no speech detected (0 slices)")
             if logsTimings {
                 SpeechTimingLog.write(String(
-                    format: "[ParakeetCpp] transcribe %.1f s audio: no speech (0 slices) %@",
-                    audioSeconds, SpeechTimingLog.memory()))
+                    format: "[Parakeet] %@ transcribe %.1f s audio: no speech (0 slices) %@",
+                    variant.rawValue, audioSeconds, SpeechTimingLog.memory()))
             }
             return ""
         }
@@ -107,24 +118,25 @@ final class EkkoEngine: TranscriptionEngine {
 
         let transcript = Self.joinSliceTexts(texts)
         let seconds = Date().timeIntervalSince(started)
-        NSLog("[EkkoEngine] Transcribed \(slices.count) slices in \(String(format: "%.2f", seconds))s, \(transcript.count) characters")
+        NSLog("[ParakeetCppEngine] \(variant.rawValue): transcribed \(slices.count) slices in \(String(format: "%.2f", seconds))s, \(transcript.count) characters")
         if logsTimings {
             let model = loadInTranscribe.map { String(format: "loaded here in %.2f s", $0) } ?? "already loaded"
             SpeechTimingLog.write(String(
-                format: "[ParakeetCpp] transcribe %.1f s audio in %.2f s (RTF %.3f), %d slices, model %@, queue wait %.2f s, %@, %d chars %@",
-                audioSeconds, seconds, audioSeconds > 0 ? seconds / audioSeconds : 0, slices.count, model,
+                format: "[Parakeet] %@ transcribe %.1f s audio in %.2f s (RTF %.3f), %d slices, model %@, queue wait %.2f s, %@, %d chars %@",
+                variant.rawValue, audioSeconds, seconds, audioSeconds > 0 ? seconds / audioSeconds : 0, slices.count, model,
                 queueWait, allowsGPU ? "GPU requested" : "CPU", transcript.count, SpeechTimingLog.memory()))
         }
         return transcript
     }
 
     func warmUp() async throws {
-        try await preload(modelPath: modelPath(variant))
+        let variant = activeVariant
+        try await preload(modelPath: modelPath(variant), variant: variant)
     }
 
     /// Loads the GGUF at `modelPath` and holds it. A no-op when it is already loaded (on the
     /// GPU or not, as `allowsGPU` asks).
-    func preload(modelPath: String) async throws {
+    private func preload(modelPath: String, variant: SpeechModelCatalog.Variant) async throws {
         let started = Date()
         let (loaded, loadSeconds) = try await onQueue { [bridge] () -> (Bool, TimeInterval) in
             let wasLoaded = bridge.isLoaded && bridge.loadedModelPath == modelPath
@@ -133,16 +145,16 @@ final class EkkoEngine: TranscriptionEngine {
             return (!wasLoaded, Date().timeIntervalSince(loadStarted))
         }
         if loaded {
-            NSLog("[EkkoEngine] Model loaded in \(String(format: "%.2f", Date().timeIntervalSince(started)))s")
+            NSLog("[ParakeetCppEngine] \(variant.rawValue) loaded in \(String(format: "%.2f", Date().timeIntervalSince(started)))s")
         }
         guard logsTimings else { return }
         if loaded {
             SpeechTimingLog.write(String(
-                format: "[ParakeetCpp] load %.2f s (cold, after %.2f s queued) on %@ %@",
-                loadSeconds, Date().timeIntervalSince(started) - loadSeconds,
+                format: "[Parakeet] %@ load %.2f s (cold, after %.2f s queued) on %@ %@",
+                variant.rawValue, loadSeconds, Date().timeIntervalSince(started) - loadSeconds,
                 allowsGPU ? "GPU requested" : "CPU", SpeechTimingLog.memory()))
         } else {
-            SpeechTimingLog.write("[ParakeetCpp] load skipped: already loaded \(SpeechTimingLog.memory())")
+            SpeechTimingLog.write("[Parakeet] \(variant.rawValue) load skipped: already loaded \(SpeechTimingLog.memory())")
         }
     }
 
@@ -153,7 +165,7 @@ final class EkkoEngine: TranscriptionEngine {
             let wasLoaded = bridge.isLoaded
             bridge.unloadModel()
             if logsTimings, wasLoaded {
-                SpeechTimingLog.write("[ParakeetCpp] unloaded \(SpeechTimingLog.memory())")
+                SpeechTimingLog.write("[Parakeet] unloaded \(SpeechTimingLog.memory())")
             }
         }
     }
@@ -175,7 +187,8 @@ final class EkkoEngine: TranscriptionEngine {
 
     /// The slice as desktop hands it to `parakeet-cli`: written as 16-bit PCM (`pcm16MonoWav`,
     /// which scales by 0x8000 below zero and 0x7fff above, rounding like `Math.round`) and read
-    /// back by dr_wav as `int16 / 32768`. So ekko hears exactly what desktop's benchmark measured.
+    /// back by dr_wav as `int16 / 32768`. So the model hears exactly what desktop's benchmark
+    /// measured.
     private static func pcm16RoundTrip(_ samples: [Float], _ slice: AudioSlicer.Slice) -> [Float] {
         var out = [Float](repeating: 0, count: max(0, slice.endSample - slice.startSample))
         for i in out.indices {
@@ -190,7 +203,8 @@ final class EkkoEngine: TranscriptionEngine {
 
     /// Desktop's `joinTranscriptPieces(texts, { separateDecodes: true })` for trimmed slice
     /// texts: empty ones dropped, one space between the rest. Desktop's exception for scripts
-    /// written without spaces (Han, kana, Thai...) never applies: ekko writes only Danish.
+    /// written without spaces (Han, kana, Thai...) never applies: ekko writes only Danish, and
+    /// Parakeet's 25 European languages all separate words with spaces.
     /// `<unk>` needs nothing here: parakeet.cpp drops special pieces from the text it returns,
     /// and desktop strips `<unk>` only from per-word timings, which iOS does not use.
     static func joinSliceTexts(_ texts: [String]) -> String {

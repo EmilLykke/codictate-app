@@ -56,3 +56,28 @@ enum AppGroupLog {
         _ = rename(url.path, previous.path)
     }
 }
+
+/// This process's memory, for the logs of the keyboard and the Dictation AU.
+enum ProcessMemory {
+    static func current() -> String {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        let available = os_proc_available_memory()
+        let megabyte = 1_048_576.0
+        guard result == KERN_SUCCESS else {
+            return String(format: "[footprint ?, available %.1f MB]", Double(available) / megabyte)
+        }
+        let footprint = Double(info.phys_footprint) / megabyte
+        // `available` 0: iOS sets this process no limit.
+        return String(
+            format: "[footprint %.1f MB, available %.1f MB, limit %@]",
+            footprint, Double(available) / megabyte,
+            available > 0 ? String(format: "%.0f MB", footprint + Double(available) / megabyte) : "none"
+        )
+    }
+}

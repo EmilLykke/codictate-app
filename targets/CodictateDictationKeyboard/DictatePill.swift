@@ -86,21 +86,17 @@ final class DictatePill: UIControl {
     private static let glyphFont = UIFont.systemFont(ofSize: 15, weight: .semibold)
 
     private(set) var mode: Mode = .idle
-    /// Parakeet's first-time load is running; shown only while idle.
-    private(set) var isPreparing = false
     /// Spoken by VoiceOver while transcribing (the processing message), never drawn.
     var processingDetail: String?
 
     private let fill = UIView()
     private let meter = LevelMeterView()
     private let processingSpinner = UIActivityIndicatorView(style: .medium)
-    private let preparingSpinner = UIActivityIndicatorView(style: .medium)
     private var idleContent: UIView!
-    private var preparingContent: UIView!
     private var recordingContent: UIView!
     private var processingContent: UIView!
     private var doneContent: UIView!
-    private var contents: [UIView] { [idleContent, preparingContent, recordingContent, processingContent, doneContent] }
+    private var contents: [UIView] { [idleContent, recordingContent, processingContent, doneContent] }
     private var colorAnimator: UIViewPropertyAnimator?
     private var recordingStartedAt: Date?
     /// Where touches land, in the capsule's coordinates; the keyboard view sets it so the
@@ -127,17 +123,6 @@ final class DictatePill: UIControl {
         idleContent = addContent(
             Self.glyph("mic.fill", color: KeyboardPalette.dictateIdleGlyph), nudge: CGVector(dx: 0, dy: -0.5)
         )
-
-        preparingSpinner.color = .secondaryLabel
-        preparingSpinner.hidesWhenStopped = false
-        preparingSpinner.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
-        let dimmedMic = Self.glyph("mic.fill", color: KeyboardPalette.dictateIdleGlyph)
-        dimmedMic.alpha = 0.4
-        let preparing = UIStackView(arrangedSubviews: [dimmedMic, Self.slot(for: preparingSpinner, side: 12)])
-        preparing.axis = .horizontal
-        preparing.alignment = .center
-        preparing.spacing = 3
-        preparingContent = addContent(preparing, nudge: CGVector(dx: 0, dy: -0.5))
 
         meter.tintColor = .white
         recordingContent = addContent(meter, nudge: .zero)
@@ -207,13 +192,6 @@ final class DictatePill: UIControl {
         updateAccessibility()
     }
 
-    func setPreparing(_ preparing: Bool, animated: Bool = true) {
-        guard preparing != isPreparing else { return }
-        isPreparing = preparing
-        if mode == .idle { show(currentContent, animated: animated) }
-        updateAccessibility()
-    }
-
     /// Linear RMS of the latest buffer, 0...1. Only drawn on the In-keyboard path.
     func setInputLevels(_ levels: [Float]) {
         meter.push(levels: levels)
@@ -221,7 +199,7 @@ final class DictatePill: UIControl {
 
     private var currentContent: UIView {
         switch mode {
-        case .idle: return isPreparing ? preparingContent : idleContent
+        case .idle: return idleContent
         case .recording: return recordingContent
         case .processing: return processingContent
         case .done: return doneContent
@@ -258,7 +236,6 @@ final class DictatePill: UIControl {
     /// incoming one grows from it. Reduce Motion keeps the fade only.
     private func show(_ content: UIView, animated: Bool) {
         if content === processingContent { processingSpinner.startAnimating() }
-        if content === preparingContent { preparingSpinner.startAnimating() }
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let shrunk = CGAffineTransform(scaleX: KeyboardMotion.swapScale, y: KeyboardMotion.swapScale)
         guard animated else {
@@ -286,7 +263,6 @@ final class DictatePill: UIControl {
     private func stopHiddenSpinners() {
         let visible = currentContent
         if visible !== processingContent { processingSpinner.stopAnimating() }
-        if visible !== preparingContent { preparingSpinner.stopAnimating() }
     }
 
     /// Interruptible: a new color starts from whatever is on screen, not from the last target.
@@ -329,7 +305,7 @@ final class DictatePill: UIControl {
         get {
             switch mode {
             case .idle:
-                return isPreparing ? "Getting ready" : nil
+                return nil
             case .recording:
                 let seconds = recordingStartedAt.map { max(0, Int(Date().timeIntervalSince($0))) } ?? 0
                 return "Recording, \(seconds) seconds"

@@ -1,17 +1,16 @@
 import AVFoundation
 import Foundation
 
-/// The Speech Models the Dictation AU runs for the keyboard's In-keyboard path: every one but
-/// Parakeet, which the keyboard runs itself on the Neural Engine. These are the Host's own
-/// engines (`WhisperEngine`, `CohereEngine`, `EkkoEngine` and `PunctuationRestorer`, the same
-/// files), so a keyboard turn is decoded exactly as a Host turn. They read the Host's files in
+/// The Speech Models the Dictation AU runs for the keyboard's In-keyboard path: every one.
+/// These are the Host's own engines (`WhisperEngine`, `CohereEngine`, `ParakeetCppEngine` and
+/// `PunctuationRestorer`, the same files), so a keyboard turn is decoded exactly as a Host turn. They read the Host's files in
 /// the App Group and never download.
 ///
 /// One engine holds a model at a time: asking for another frees the first. Every load,
 /// transcription and unload runs in arrival order on one serial chain (`enqueue`), so a model
 /// is never freed under a running transcription.
 ///
-/// GPU: Whisper, hviske and ekko ask for Metal, as in the Host. This process works for a
+/// GPU: every engine asks for Metal, as in the Host. This process works for a
 /// keyboard, out of process, and iOS may refuse it GPU work. A load or run that fails while
 /// Metal is allowed turns Metal off for every engine in this process, frees the model and
 /// tries once more on the CPU.
@@ -23,9 +22,9 @@ final class DictationAUSpeech: @unchecked Sendable {
     let punctuation: PunctuationRestorer?
     private let whisper = WhisperEngine(modelPath: DictationAUSpeech.installedModelPath)
     private let cohere = CohereEngine(modelPath: DictationAUSpeech.installedModelPath)
-    private let ekko = EkkoEngine(modelPath: DictationAUSpeech.installedModelPath)
-    /// The Parakeet TDT v3 GGUF experiment, on its own instance of ekko's engine.
-    private let parakeetCpp = EkkoEngine(variant: .parakeetCpp, modelPath: DictationAUSpeech.installedModelPath)
+    private let ekko = ParakeetCppEngine(engine: .ekko, modelPath: DictationAUSpeech.installedModelPath)
+    /// Parakeet V3 and Fluid Speech Pro.
+    private let parakeet = ParakeetCppEngine(engine: .parakeet, modelPath: DictationAUSpeech.installedModelPath)
 
     private let chainLock = NSLock()
     /// The last job on the chain. Guarded by `chainLock`.
@@ -96,29 +95,27 @@ final class DictationAUSpeech: @unchecked Sendable {
             guard let variant = loadedVariant else { return }
             free(variant.engine)
             loadedVariant = nil
-            AppGroupLog.write("[DictationAU] \(variant.rawValue) unloaded (\(reason)) \(DictationAUMemory.current())")
+            AppGroupLog.write("[DictationAU] \(variant.rawValue) unloaded (\(reason)) \(ProcessMemory.current())")
         }
     }
 
     // MARK: - On the chain
 
-    private func base(_ engine: Variant.Engine) -> TranscriptionEngine? {
+    private func base(_ engine: Variant.Engine) -> TranscriptionEngine {
         switch engine {
-        case .parakeet: return nil
+        case .parakeet: return parakeet
         case .whisper: return whisper
         case .cohere: return cohere
         case .ekko: return ekko
-        case .parakeetCpp: return parakeetCpp
         }
     }
 
     private func free(_ engine: Variant.Engine) {
         switch engine {
-        case .parakeet: break
+        case .parakeet: parakeet.unload()
         case .whisper: whisper.unload()
         case .cohere: cohere.unload()
         case .ekko: ekko.unload()
-        case .parakeetCpp: parakeetCpp.unload()
         }
     }
 
@@ -126,14 +123,13 @@ final class DictationAUSpeech: @unchecked Sendable {
 
     /// Loads `variant`, freeing another engine's model first, and logs how long it took.
     fileprivate func load(_ variant: Variant) async throws {
-        guard let engine = base(variant.engine) else {
-            throw DictationAUError("Parakeet runs in the keyboard, not the Dictation AU.")
-        }
+        let engine = base(variant.engine)
         if let loaded = loadedVariant, loaded.engine != variant.engine {
             free(loaded.engine)
             AppGroupLog.write("[DictationAU] \(loaded.rawValue) unloaded for \(variant.rawValue)")
         }
         if variant.engine == .whisper { whisper.activeVariant = variant }
+        if variant.engine == .parakeet { parakeet.activeVariant = variant }
         if loadedVariant == variant {
             AppGroupLog.write("[DictationAU] \(variant.rawValue) already loaded (warm) on \(deviceLabel)")
             return
@@ -146,15 +142,13 @@ final class DictationAUSpeech: @unchecked Sendable {
         loadedBefore.insert(variant.engine)
         AppGroupLog.write(String(
             format: "[DictationAU] %@ loaded in %.2f s (%@) on %@ %@",
-            variant.rawValue, Date().timeIntervalSince(started), kind, deviceLabel, DictationAUMemory.current()
+            variant.rawValue, Date().timeIntervalSince(started), kind, deviceLabel, ProcessMemory.current()
         ))
     }
 
     fileprivate func transcribe(_ variant: Variant, wavPath: String, languageId: String) async throws -> String {
         try await load(variant)
-        guard let engine = base(variant.engine) else {
-            throw DictationAUError("Parakeet runs in the keyboard, not the Dictation AU.")
-        }
+        let engine = base(variant.engine)
         let audioSeconds = Self.audioSeconds(wavPath) ?? 0
         let started = Date()
         let text = try await withGPUFallback(variant, "transcription") {
@@ -165,7 +159,7 @@ final class DictationAUSpeech: @unchecked Sendable {
         AppGroupLog.write(String(
             format: "[DictationAU] %@ transcribed %.1f s of audio in %.2f s on %@, %d chars %@",
             variant.rawValue, audioSeconds, Date().timeIntervalSince(started), deviceLabel, text.count,
-            DictationAUMemory.current()
+            ProcessMemory.current()
         ))
         return text
     }
@@ -190,7 +184,7 @@ final class DictationAUSpeech: @unchecked Sendable {
             whisper.allowsGPU = false
             cohere.allowsGPU = false
             ekko.allowsGPU = false
-            parakeetCpp.allowsGPU = false
+            parakeet.allowsGPU = false
             return try await operation()
         }
     }

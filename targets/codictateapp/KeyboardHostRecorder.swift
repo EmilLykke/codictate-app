@@ -32,11 +32,9 @@ enum KeyboardDictationBridge {
     static let listenSessionReadyKey = "kbdListenSessionReady"
     /// User-configurable warm window (seconds). Default 60. Read by host at runtime.
     static let warmSessionDurationKey = "kbdWarmSessionDurationSeconds"
-    /// Shown in keyboard strip during processing when first-time Parakeet load is pending.
+    /// An extra line the keyboard strip shows while processing. Nothing sets one today; the
+    /// Host clears it at every turn so a value an older build left never shows.
     static let processingMessageKey = "kbdProcessingMessage"
-    static let parakeetModelReadyKey = "parakeetModelReady"
-    /// The build Parakeet was last prepared for (see `prepareParakeetAfterUpdateIfNeeded`).
-    static let parakeetPreparedBuildKey = "parakeetPreparedBuild"
 
     static let phaseIdle = "idle"
     static let phaseStart = "start"
@@ -66,21 +64,20 @@ enum DictationNotification {
     static let endKeyboardWarmSession = Notification.Name("codictate.dictation.endKeyboardWarmSession")
 }
 
-/// Selects between ParakeetEngine, WhisperEngine, CohereEngine and EkkoEngine based on the
-/// user's preferred Speech Model stored in the App Group UserDefaults.
+/// Selects between WhisperEngine, CohereEngine and the two ParakeetCppEngines (Parakeet, and
+/// ekko) based on the user's preferred Speech Model stored in the App Group UserDefaults.
 ///
 /// After the engine, in order: Punctuation Restoration (ekko only, always), then S1-mini
 /// formatting when eligible.
 private final class TranscriptionRouter {
     static let shared = TranscriptionRouter()
-    private let parakeet = ParakeetEngine()
     /// The Host's engines may download a missing model (`ModelManager.ensureModel`).
     private let whisper = WhisperEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
     private let cohere = CohereEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
-    private let ekko = EkkoEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
-    /// The Parakeet TDT v3 GGUF experiment on parakeet.cpp, its own instance of ekko's engine.
-    private let parakeetCpp = EkkoEngine(
-        variant: .parakeetCpp,
+    private let ekko = ParakeetCppEngine(engine: .ekko, modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
+    /// Parakeet V3 and Fluid Speech Pro, one loaded at a time.
+    private let parakeet = ParakeetCppEngine(
+        engine: .parakeet,
         modelPath: { try await ModelManager.shared.ensureModel(variant: $0) }
     )
     /// ekko-pnc, held for the life of the process like the engines. nil only without an App
@@ -92,9 +89,10 @@ private final class TranscriptionRouter {
     private func pipeline(suite: UserDefaults) -> TranscriptionPipeline {
         TranscriptionPipeline(
             readiness: { DictationReadiness.shared.resolve(variant: $0, languageId: $1) },
-            engine: { [parakeet, whisper, cohere, ekko, parakeetCpp] variant in
+            engine: { [parakeet, whisper, cohere, ekko] variant in
                 switch variant.engine {
                 case .parakeet:
+                    parakeet.activeVariant = variant
                     return parakeet
                 case .whisper:
                     whisper.activeVariant = variant
@@ -103,8 +101,6 @@ private final class TranscriptionRouter {
                     return cohere
                 case .ekko:
                     return ekko
-                case .parakeetCpp:
-                    return parakeetCpp
                 }
             },
             punctuation: punctuation,
@@ -115,38 +111,35 @@ private final class TranscriptionRouter {
     }
 
     private init() {
-        // Same rule as Parakeet: keep the loaded model until memory runs short, then let the
-        // next Dictation load it again.
+        // Keep the loaded model until memory runs short, then let the next Dictation load it
+        // again.
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
             queue: .main
-        ) { [ekko = self.ekko, parakeetCpp = self.parakeetCpp] _ in
+        ) { [ekko = self.ekko, parakeet = self.parakeet] _ in
             ekko.unload()
-            parakeetCpp.unload()
+            parakeet.unload()
         }
     }
 
-    /// Same rule as macOS Settings: a Preparation shorter than this is never shown.
-    private static let preparingRevealDelay: TimeInterval = 1
-    private var didCheckParakeetAfterUpdate = false
-
     /// Starts loading the Speech Model when recording starts, so the load runs while the
-    /// user speaks and `transcribe()` finds it loaded or joins it. Parakeet, and ekko with
-    /// its Punctuation Model: ekko's first Metal load takes seconds. Whisper and hviske are
-    /// not warmed. Fire-and-forget; recording never waits on it.
+    /// user speaks and `transcribe()` finds it loaded or joins it. Parakeet V3, Fluid Speech
+    /// Pro, and ekko with its Punctuation Model: a first Metal load takes up to seconds.
+    /// Whisper and hviske are not warmed. Fire-and-forget; recording never waits on it.
     func warmUpForRecording(suite: UserDefaults) {
         let preferred = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey) ?? "base"
         let variant = ModelManager.Variant(rawValue: preferred) ?? .base
         switch variant.engine {
         case .parakeet:
-            guard ParakeetModelManager.shared.isReady else { return }
+            guard ModelManager.shared.modelIsReady(for: variant) else { return }
             let parakeet = parakeet
+            parakeet.activeVariant = variant
             Task {
                 do {
                     try await parakeet.warmUp()
                 } catch {
-                    NSLog("[KeyboardHost] Parakeet warm-up failed: \(error.localizedDescription)")
+                    NSLog("[KeyboardHost] \(variant.rawValue) warm-up failed: \(error.localizedDescription)")
                 }
             }
         case .ekko:
@@ -162,63 +155,9 @@ private final class TranscriptionRouter {
             if let punctuation {
                 Task { await punctuation.warmUp() }
             }
-        case .parakeetCpp:
-            guard ModelManager.shared.modelIsReady(for: .parakeetCpp) else { return }
-            let parakeetCpp = parakeetCpp
-            Task {
-                do {
-                    try await parakeetCpp.warmUp()
-                } catch {
-                    NSLog("[KeyboardHost] Parakeet GGUF warm-up failed: \(error.localizedDescription)")
-                }
-            }
         case .whisper, .cohere:
             return
         }
-    }
-
-    /// Parakeet Preparation after an app update. iOS recompiles the Neural Engine copy
-    /// for each new build, so the first load after an update can take seconds to minutes;
-    /// doing it now keeps it out of the first Dictation. Called on foreground activation
-    /// and runs once per process, so a background relaunch never starts it: a sustained
-    /// CPU burst in the background risks an energy exception. Main thread.
-    func prepareParakeetAfterUpdateIfNeeded() {
-        guard !didCheckParakeetAfterUpdate else { return }
-        didCheckParakeetAfterUpdate = true
-        guard let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName) else { return }
-        let build = Self.currentBuild
-        guard suite.string(forKey: KeyboardDictationBridge.parakeetPreparedBuildKey) != build else { return }
-        let preferred = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey) ?? "base"
-        let variant = ModelManager.Variant(rawValue: preferred) ?? .base
-        guard variant.engine == .parakeet,
-              suite.bool(forKey: KeyboardDictationBridge.parakeetModelReadyKey) else { return }
-
-        NSLog("[KeyboardHost] Preparing Parakeet for build \(build)")
-        let parakeet = parakeet
-        let reveal = DispatchWorkItem { ParakeetModelManager.shared.setPreparing(true) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.preparingRevealDelay, execute: reveal)
-        Task(priority: .utility) {
-            let started = Date()
-            do {
-                try await parakeet.warmUp()
-                suite.set(build, forKey: KeyboardDictationBridge.parakeetPreparedBuildKey)
-                suite.synchronize()
-                NSLog("[KeyboardHost] Parakeet prepared in \(String(format: "%.2f", Date().timeIntervalSince(started)))s")
-            } catch {
-                NSLog("[KeyboardHost] Parakeet preparation failed: \(error.localizedDescription)")
-            }
-            await MainActor.run {
-                reveal.cancel()
-                ParakeetModelManager.shared.setPreparing(false)
-            }
-        }
-    }
-
-    private static var currentBuild: String {
-        let info = Bundle.main.infoDictionary
-        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info?["CFBundleVersion"] as? String ?? "?"
-        return "\(version) (\(build))"
     }
 
     func transcribeWav(atPath wavPath: String, suite: UserDefaults, onComplete: @escaping (String?) -> Void) {
@@ -586,10 +525,6 @@ final class KeyboardHostRecorder: NSObject {
     private static let defaultWarmSessionSeconds: TimeInterval = 60
     private static let minWarmSessionSeconds: TimeInterval = 30
     private static let maxWarmSessionSeconds: TimeInterval = 1800
-    private static let firstUseParakeetKeyboardMessage =
-        "Transcribing. First use may take a minute..."
-    private static let firstUseParakeetLiveActivityMessage =
-        "First use may take a minute"
     /// Short background task fallback in case the warm microphone session cannot start.
     private static let keyboardKeepaliveSeconds: TimeInterval = 15
     /// Gives the visible keyboard first chance to insert Action Button output before clipboard fallback.
@@ -629,10 +564,9 @@ final class KeyboardHostRecorder: NSObject {
         NSLog("[KeyboardHost] bootstrap() - installing observers")
         ensureDefaultWarmDurationConfigured()
         installNotificationObservers()
-        // Before anything reads Parakeet readiness or loads it: moves models an older build
-        // left in Application Support into the App Group, where the keyboard can read them.
-        ParakeetModelManager.shared.migrateLegacyModelsIfNeeded()
-        ParakeetModelManager.shared.installObserver()
+        // Before anything reads the selected Speech Model: retired ids, and FluidAudio's
+        // Parakeet files once Parakeet V3's GGUF has replaced them.
+        ModelManager.shared.migrateSpeechModelsIfNeeded()
         // Before the session is attached: a download that finished while the app was
         // away replays as soon as the session exists, and that replay must be observed.
         BackgroundDownloadEvents.shared.installObserver()
@@ -873,7 +807,6 @@ final class KeyboardHostRecorder: NSObject {
     }
 
     @objc private func handleAppActivation() {
-        TranscriptionRouter.shared.prepareParakeetAfterUpdateIfNeeded()
         resumeKeyboardListenSessionIfNeeded()
         guard recorder == nil else { return }
         guard let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName) else { return }
@@ -1374,29 +1307,17 @@ final class KeyboardHostRecorder: NSObject {
         )
     }
 
-    /// Sets processing phase with optional first-time Parakeet copy for keyboard + Live Activity.
+    /// Sets the processing phase for the keyboard, the control widget and the Live Activity.
     func enterProcessingPhase(suite: UserDefaults) {
-        let laMessage = Self.firstUseParakeetLiveActivityMessageIfNeeded(suite: suite)
-        if laMessage != nil {
-            suite.set(Self.firstUseParakeetKeyboardMessage, forKey: KeyboardDictationBridge.processingMessageKey)
-        } else {
-            suite.removeObject(forKey: KeyboardDictationBridge.processingMessageKey)
-        }
+        suite.removeObject(forKey: KeyboardDictationBridge.processingMessageKey)
         suite.set(KeyboardDictationBridge.phaseProcessing, forKey: KeyboardDictationBridge.phaseKey)
         suite.removeObject(forKey: KeyboardDictationBridge.transcriptKey)
         suite.synchronize()
         Self.reloadControlWidget()
         if #available(iOS 16.2, *) {
-            DictationLiveActivityManager.shared.updateToProcessing(statusMessage: laMessage)
+            DictationLiveActivityManager.shared.updateToProcessing()
         }
         notifyPhase(KeyboardDictationBridge.phaseProcessing)
-    }
-
-    private static func firstUseParakeetLiveActivityMessageIfNeeded(suite: UserDefaults) -> String? {
-        let preferred = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey) ?? "base"
-        guard preferred == "parakeet" else { return nil }
-        guard !suite.bool(forKey: KeyboardDictationBridge.parakeetModelReadyKey) else { return nil }
-        return firstUseParakeetLiveActivityMessage
     }
 
     func scheduleKeyboardAutoStop() {
@@ -1407,7 +1328,7 @@ final class KeyboardHostRecorder: NSObject {
         cancelAutoStop()
     }
 
-    /// Starts loading the selected Speech Model while the user speaks (Parakeet only).
+    /// Starts loading the selected Speech Model while the user speaks.
     func warmUpSpeechModelForRecording(suite: UserDefaults) {
         TranscriptionRouter.shared.warmUpForRecording(suite: suite)
     }

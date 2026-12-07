@@ -5,9 +5,8 @@
  *
  * Adds the CodictateFormattingAU extension, the Dictation AU: an Audio Unit
  * (`com.apple.AudioUnit-UI`, one `aufx` component, no interface) that the keyboard hosts out
- * of process for its In-keyboard path. It runs every Speech Model but Parakeet (the Host's
- * engines and Punctuation Restoration) and S1-mini, none of which fit the keyboard's memory
- * limit. The target and bundle id keep their first name (`CodictateFormattingAU`,
+ * of process for its In-keyboard path. It runs every Speech Model (the Host's engines and
+ * Punctuation Restoration) and S1-mini, none of which fit the keyboard's memory limit. The target and bundle id keep their first name (`CodictateFormattingAU`,
  * `app.codictate.formattingau`): a new bundle id needs new provisioning and App Store records.
  *
  * During prebuild this plugin:
@@ -76,7 +75,7 @@ const AU_SOURCES = [
 const SHARED_WITH_KEYBOARD = ["DictationAUContract.swift", "AppGroupLog.swift"];
 /**
  * The Host's files in ios/<project>/ the AU compiles too: the transcription pipeline every
- * Speech Model but Parakeet runs through, its engines and bridges, Punctuation Restoration
+ * Speech Model runs through, its engines and bridges, Punctuation Restoration
  * and S1-mini. Keep in step with the Host's list in withKeyboardExtension; a new bridge
  * header also goes in CodictateFormattingAU-Bridging-Header.h.
  */
@@ -92,7 +91,7 @@ const HOST_SOURCES = [
   "CohereEngine.swift",
   "CohereBridge.mm",
   "AudioSlicer.swift",
-  "EkkoEngine.swift",
+  "ParakeetCppEngine.swift",
   "EkkoBridge.mm",
   "PunctuationRestorer.swift",
   "EkkoPnc.swift",

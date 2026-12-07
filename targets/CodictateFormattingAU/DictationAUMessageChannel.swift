@@ -4,13 +4,11 @@ import Foundation
 
 // Adapted from KeyVox (`TranscriptionAUMessageChannel`, `TranscriptionAURestyle`, MIT). See NOTICE.
 
-/// Answers the keyboard's `DictationAUContract` messages. Every answer is immediate: `format`
-/// and `transcribe` start their work in the background and `poll` reads where it is. One
-/// request at a time; a new one replaces the one before.
+/// Answers the keyboard's `DictationAUContract` messages. Every answer is immediate:
+/// `transcribe` starts its work in the background and `poll` reads where it is. One request
+/// at a time; a new one replaces the one before.
 ///
-/// `format` (Parakeet turns, transcribed in the keyboard) never fails a Dictation: anything
-/// but `formatted` tells the keyboard to deliver Parakeet's text. `transcribe` (every other
-/// Speech Model) runs the Host's `TranscriptionPipeline` and has no text to fall back on when
+/// `transcribe` runs the Host's `TranscriptionPipeline` and has no text to fall back on when
 /// the Speech Model fails; its S1-mini step falls back to the transcript like the Host's.
 final class DictationAUMessageChannel: NSObject, AUMessageChannel {
     /// One per process: the AU can be instantiated again while the models stay loaded.
@@ -43,12 +41,12 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         source.setEventHandler { [weak self] in
             guard let self else { return }
             let event = source.data.contains(.critical) ? "critical" : "warning"
-            AppGroupLog.write("[DictationAU] Memory pressure \(event): unloading \(DictationAUMemory.current())")
+            AppGroupLog.write("[DictationAU] Memory pressure \(event): unloading \(ProcessMemory.current())")
             self.unload(reason: "memory \(event)")
         }
         source.resume()
         memoryPressure = source
-        AppGroupLog.write("[DictationAU] Channel ready in pid \(getpid()) \(DictationAUMemory.current())")
+        AppGroupLog.write("[DictationAU] Channel ready in pid \(getpid()) \(ProcessMemory.current())")
     }
 
     func callAudioUnit(_ message: [AnyHashable: Any]) -> [AnyHashable: Any] {
@@ -58,23 +56,11 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         case .prewarm:
             let variant = (message[Key.variant] as? String).flatMap(SpeechModelCatalog.Variant.init(rawValue:))
             return [Key.accepted: prewarm(variant: variant)]
-        case .format:
-            guard let id = message[Key.requestID] as? String,
-                  let text = message[Key.text] as? String else { return [Key.accepted: false] }
-            startFormat(
-                id: id,
-                text: text,
-                languageId: message[Key.languageId] as? String ?? FormattingConfiguration.automaticLanguageId,
-                style: FormattingStyle(rawValue: message[Key.style] as? String ?? "") ?? .semiFormal,
-                context: FormattingContext(rawValue: message[Key.context] as? String ?? "") ?? .general
-            )
-            return [Key.accepted: true]
         case .transcribe:
             guard let id = message[Key.requestID] as? String,
                   let relativePath = message[Key.wavPath] as? String,
                   let rawVariant = message[Key.variant] as? String,
-                  let variant = SpeechModelCatalog.Variant(rawValue: rawVariant),
-                  variant != .parakeet
+                  let variant = SpeechModelCatalog.Variant(rawValue: rawVariant)
             else { return [Key.accepted: false] }
             startTranscribe(
                 id: id,
@@ -110,16 +96,13 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         return nil
     }
 
-    /// Starts loading S1-mini when it is selected, and `variant` on the speech chain. True
-    /// when either started. Also lets go of what the keyboard no longer uses: the Speech
-    /// Model when `variant` is Parakeet (the keyboard switched to it), and S1-mini when it is
-    /// no longer selected.
+    /// Starts loading S1-mini when it is selected, and `variant` on the speech chain (which
+    /// frees the Speech Model loaded before it). True when either started. Also lets go of
+    /// S1-mini when it is no longer selected.
     private func prewarm(variant: SpeechModelCatalog.Variant?) -> Bool {
         var started = false
-        if variant == .parakeet {
-            speech.unloadAll(reason: "Parakeet selected")
-        } else if let variant {
-            AppGroupLog.write("[DictationAU] Prewarm \(variant.rawValue) \(DictationAUMemory.current())")
+        if let variant {
+            AppGroupLog.write("[DictationAU] Prewarm \(variant.rawValue) \(ProcessMemory.current())")
             speech.enqueue { [speech] in await speech.prewarm(variant) }
             started = true
         }
@@ -138,16 +121,16 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         let kind = hasLoadedBefore ? "reload" : "first load in this process"
         lock.unlock()
         if loaded {
-            AppGroupLog.write("[DictationAU] Prewarm: S1-mini already loaded (warm) \(DictationAUMemory.current())")
+            AppGroupLog.write("[DictationAU] Prewarm: S1-mini already loaded (warm) \(ProcessMemory.current())")
             return true
         }
         let started = Date()
-        AppGroupLog.write("[DictationAU] Prewarm: loading S1-mini (\(kind)) \(DictationAUMemory.current())")
+        AppGroupLog.write("[DictationAU] Prewarm: loading S1-mini (\(kind)) \(ProcessMemory.current())")
         bridge.prewarmModel(atPath: path) { [weak self] ok in
             self?.markLoaded(ok)
             AppGroupLog.write(String(
                 format: "[DictationAU] Prewarm %@ in %.2f s (%@) %@",
-                ok ? "loaded" : "failed", Date().timeIntervalSince(started), kind, DictationAUMemory.current()
+                ok ? "loaded" : "failed", Date().timeIntervalSince(started), kind, ProcessMemory.current()
             ))
         }
         return true
@@ -175,29 +158,6 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         }
     }
 
-    // MARK: - format
-
-    private func startFormat(
-        id: String, text: String, languageId: String, style: FormattingStyle, context: FormattingContext
-    ) {
-        begin(id)
-        let wasLoaded = isModelLoaded
-        AppGroupLog.write(
-            "[DictationAU] Format \(id.prefix(8)): \(text.count) chars, language \(languageId), \(style.rawValue)/\(context.rawValue), S1-mini \(wasLoaded ? "warm" : "cold") \(DictationAUMemory.current())"
-        )
-        let started = Date()
-        Task.detached(priority: .userInitiated) { [weak self] in
-            guard let self else { return }
-            let outcome = await self.runS1Mini(text, languageId: languageId, style: style, context: context)
-            self.finish(id: id, status: outcome.0, text: outcome.1, reason: outcome.2)
-            AppGroupLog.write(String(
-                format: "[DictationAU] Format %@ %@ in %.2f s%@ %@",
-                String(id.prefix(8)), outcome.0.rawValue, Date().timeIntervalSince(started),
-                outcome.2.isEmpty ? "" : " (\(outcome.2))", DictationAUMemory.current()
-            ))
-        }
-    }
-
     // MARK: - transcribe
 
     private func startTranscribe(
@@ -207,7 +167,7 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         begin(id)
         AppGroupLog.write(String(
             format: "[DictationAU] Transcribe %@: %@, %.1f s of audio, language %@ %@",
-            String(id.prefix(8)), variant.rawValue, audioSeconds, storedLanguageId, DictationAUMemory.current()
+            String(id.prefix(8)), variant.rawValue, audioSeconds, storedLanguageId, ProcessMemory.current()
         ))
         guard let wavPath = Self.recordingPath(relativePath) else {
             finish(id: id, status: .failed, text: nil, reason: "the recording is not in KeyboardRecordings/")
@@ -223,7 +183,7 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
                 format: "[DictationAU] Transcribe %@ %@ in %.2f s (%.2f s queued)%@ %@",
                 String(id.prefix(8)), outcome.0.rawValue, Date().timeIntervalSince(started),
                 started.timeIntervalSince(received), outcome.2.isEmpty ? "" : " (\(outcome.2))",
-                DictationAUMemory.current()
+                ProcessMemory.current()
             ))
         }
     }
@@ -305,12 +265,6 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
 
     // MARK: - Request state
 
-    private var isModelLoaded: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return modelLoaded
-    }
-
     /// A new request replaces the one before; S1-mini abandons any generation it is running.
     private func begin(_ id: String) {
         bridge.cancelPending()
@@ -378,7 +332,7 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         guard loaded, !busy else { return }
         bridge.unloadModel()
         markLoaded(false)
-        AppGroupLog.write("[DictationAU] S1-mini unloaded (\(reason)) \(DictationAUMemory.current())")
+        AppGroupLog.write("[DictationAU] S1-mini unloaded (\(reason)) \(ProcessMemory.current())")
     }
 
     private func unload(reason: String) {
@@ -386,7 +340,7 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         bridge.unloadModel()
         markLoaded(false)
         speech.unloadAll(reason: reason)
-        AppGroupLog.write("[DictationAU] S1-mini unloaded (\(reason)) \(DictationAUMemory.current())")
+        AppGroupLog.write("[DictationAU] S1-mini unloaded (\(reason)) \(ProcessMemory.current())")
     }
 
     private func markLoaded(_ loaded: Bool) {
@@ -394,30 +348,5 @@ final class DictationAUMessageChannel: NSObject, AUMessageChannel {
         modelLoaded = loaded
         if loaded { hasLoadedBefore = true }
         lock.unlock()
-    }
-}
-
-/// This process's memory, for the logs.
-enum DictationAUMemory {
-    static func current() -> String {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        let available = os_proc_available_memory()
-        let megabyte = 1_048_576.0
-        guard result == KERN_SUCCESS else {
-            return String(format: "[footprint ?, available %.1f MB]", Double(available) / megabyte)
-        }
-        let footprint = Double(info.phys_footprint) / megabyte
-        // `available` 0: iOS sets this process no limit.
-        return String(
-            format: "[footprint %.1f MB, available %.1f MB, limit %@]",
-            footprint, Double(available) / megabyte,
-            available > 0 ? String(format: "%.0f MB", footprint + Double(available) / megabyte) : "none"
-        )
     }
 }

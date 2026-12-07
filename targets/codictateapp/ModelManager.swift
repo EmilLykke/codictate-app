@@ -10,8 +10,7 @@ enum ModelDownloadNotification {
     /// userInfo: ["variant": String]. The module cannot download it itself: iOS wakes a
     /// terminated app to finish a background URLSession without initialising React
     /// Native, so a session owned by the module would never be recreated on the one
-    /// launch that exists to finish the transfer. Same shape as
-    /// `ParakeetModelNotification.ensureModel`, which the module cannot own either.
+    /// launch that exists to finish the transfer.
     static let ensureModel = Notification.Name("codictate.model.ensureModel")
     /// userInfo: ["variant": String, "progress": Double]
     static let progress = Notification.Name("codictate.model.progress")
@@ -58,24 +57,14 @@ final class ModelManager {
     }
 
     func modelFilePath(for variant: Variant) -> String? {
-        switch variant {
-        case .parakeet:
-            return ParakeetModelManager.shared.modelDirectory.path
-        case .base, .baseEn, .hviske, .ekko, .parakeetCpp:
-            return SpeechModelCatalog.weightsPath(for: variant)
-        }
+        SpeechModelCatalog.weightsPath(for: variant)
     }
 
     /// ekko is ready only with its GGUF and every ekko-pnc runtime file on disk: its Raw
     /// Transcript is lowercase and unpunctuated, and Punctuation Restoration always runs on it.
     /// The keyboard and the Dictation AU read the same rule (`SpeechModelCatalog`).
     func modelIsReady(for variant: Variant) -> Bool {
-        switch variant {
-        case .parakeet:
-            return ParakeetModelManager.shared.isReady
-        case .base, .baseEn, .hviske, .ekko, .parakeetCpp:
-            return SpeechModelCatalog.filesAreInstalled(for: variant)
-        }
+        SpeechModelCatalog.filesAreInstalled(for: variant)
     }
 
     /// The folder holding ekko-pnc's runtime files, which `PunctuationRestorer` opens.
@@ -98,8 +87,7 @@ final class ModelManager {
     /// background relaunch iOS performs purely to finish a download, where the module's
     /// `OnCreate` never runs because React Native is not initialised.
     ///
-    /// The requester's promise is answered over `progress` / `ready` / `failed`, the same
-    /// way `ParakeetModelManager` answers `codictate.parakeet.ensureModel`.
+    /// The requester's promise is answered over `progress` / `ready` / `failed`.
     func installObserver() {
         guard !requestObserverInstalled else { return }
         requestObserverInstalled = true
@@ -111,9 +99,6 @@ final class ModelManager {
             guard let self,
                   let raw = note.userInfo?["variant"] as? String,
                   let variant = Variant(rawValue: raw) else { return }
-            // Parakeet is not a URLSession download. FluidAudio fetches it, and
-            // `ParakeetModelManager` answers its own notification pair for it.
-            guard variant != .parakeet else { return }
             self.performRequestedDownload(variant)
         }
     }
@@ -150,24 +135,11 @@ final class ModelManager {
     }
 
     /// Pick a specific variant. Skips the network if the file already exists at >= minBytes.
-    /// For `parakeet`, readiness is checked via ParakeetModelManager (CoreML directory layout).
     func ensureModel(
         variant: Variant,
         onProgress: @escaping (Double) -> Void,
         onComplete: @escaping (Result<String, Error>) -> Void
     ) {
-        if variant == .parakeet {
-            if ParakeetModelManager.shared.isReady {
-                onComplete(.success(ParakeetModelManager.shared.modelDirectory.path))
-            } else {
-                onComplete(.failure(NSError(
-                    domain: "ModelManager", code: 10,
-                    userInfo: [NSLocalizedDescriptionKey: "Parakeet model not downloaded yet. Open Codictate to download."]
-                )))
-            }
-            return
-        }
-
         guard containerURL != nil else {
             onComplete(.failure(NSError(
                 domain: "ModelManager",
@@ -382,9 +354,14 @@ final class ModelManager {
             }
             return nil
         },
-        onFileStored: { url, _ in
+        onFileStored: { [weak self] url, _ in
+            if Variant.variant(forRemote: url) == .parakeet {
+                // Parakeet V3's GGUF passed its size and sha256 check: FluidAudio's files go.
+                self?.removeFluidAudioParakeetIfReplaced()
+                return
+            }
             guard url == FormattingConfiguration.url else { return }
-            UserDefaults(suiteName: self.groupID)?.set(true, forKey: FormattingConfiguration.verifiedKey)
+            UserDefaults(suiteName: self?.groupID)?.set(true, forKey: FormattingConfiguration.verifiedKey)
         },
         onInFlightChange: { url, inFlight in
             if url == FormattingConfiguration.url {
@@ -673,6 +650,71 @@ private extension ModelManager {
     }
 }
 
+// MARK: - Migration
+
+/// What an update from a build with FluidAudio leaves behind. Before parakeet.cpp ran it,
+/// Parakeet was FluidAudio's Core ML models in `<App Group>/FluidAudio/` (and, before that,
+/// the app's own Application Support), marked ready by `parakeetModelReady`. Parakeet V3 is
+/// now a GGUF, so a user who picked Parakeet keeps it and downloads that GGUF the way any
+/// selected but missing Speech Model is downloaded: the app's first screen fetches it with
+/// its progress, and meanwhile Dictation Readiness blocks with `weightsMissing` (or
+/// `downloadInProgress`), never falling back to another Speech Model. The old files stay
+/// until the GGUF is installed (it passed its size and sha256 check on the way in).
+extension ModelManager {
+    private static let legacyDefaultsKeys = ["parakeetModelReady", "parakeetPreparedBuild", "parakeetPreparing"]
+
+    /// FluidAudio's folders: the App Group's, and Application Support's from older builds.
+    private var fluidAudioDirectories: [URL] {
+        var directories: [URL] = []
+        if let container = SpeechModelCatalog.containerURL {
+            directories.append(container.appendingPathComponent("FluidAudio", isDirectory: true))
+        }
+        if let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+            directories.append(support.appendingPathComponent("FluidAudio", isDirectory: true))
+        }
+        return directories
+    }
+
+    /// At launch, before anything reads the selected Speech Model: a retired id becomes the
+    /// Speech Model it now is (the parakeet_cpp test build's GGUF is Parakeet V3's file, under
+    /// the same name, so nothing moves), and FluidAudio's Parakeet goes once it is replaced.
+    func migrateSpeechModelsIfNeeded() {
+        if let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName),
+           let stored = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey),
+           let replacement = Variant.retiredIds[stored] {
+            suite.set(replacement.rawValue, forKey: KeyboardDictationBridge.preferredVariantKey)
+            suite.synchronize()
+            NSLog("[ModelManager] Selected Speech Model \(stored) is now \(replacement.rawValue)")
+        }
+        removeFluidAudioParakeetIfReplaced()
+    }
+
+    /// Deletes FluidAudio's Parakeet files and flags, but only with Parakeet V3's GGUF
+    /// installed. Cheap when there is nothing left to delete.
+    func removeFluidAudioParakeetIfReplaced() {
+        let fileManager = FileManager.default
+        let suite = UserDefaults(suiteName: KeyboardDictationBridge.suiteName)
+        let leftovers = fluidAudioDirectories.filter { fileManager.fileExists(atPath: $0.path) }
+        let staleKeys = Self.legacyDefaultsKeys.filter { suite?.object(forKey: $0) != nil }
+        guard !leftovers.isEmpty || !staleKeys.isEmpty else { return }
+        guard modelIsReady(for: .parakeet) else {
+            NSLog("[ModelManager] Keeping FluidAudio's Parakeet until Parakeet V3's GGUF is installed")
+            return
+        }
+        for directory in leftovers {
+            do {
+                try fileManager.removeItem(at: directory)
+                NSLog("[ModelManager] Deleted \(directory.path) (replaced by Parakeet V3's GGUF)")
+            } catch {
+                // Tried again at the next launch.
+                NSLog("[ModelManager] Could not delete \(directory.path): \(error.localizedDescription)")
+            }
+        }
+        for key in staleKeys { suite?.removeObject(forKey: key) }
+        suite?.synchronize()
+    }
+}
+
 // MARK: - Download URLs
 
 /// Only the Host downloads, so the URLs live here rather than in `SpeechModelCatalog`.
@@ -680,8 +722,14 @@ extension SpeechModelCatalog.Variant {
     var url: URL {
         switch self {
         case .parakeet:
+            // NVIDIA's parakeet-tdt-0.6b-v3 as a q4_k GGUF, on its Mirror at a pinned commit.
             return URL(string:
-                "https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml"
+                "https://huggingface.co/emillykkegrann/parakeet-tdt-0.6b-v3-GGUF/resolve/d1e2ec131332baa54db03d7ced1bf6c633210c39/parakeet-tdt-0.6b-v3-q4_k.gguf"
+            )!
+        case .fluidSpeechPro:
+            // FluidVoice's Fluid Speech Pro as a q4_k GGUF, on its Mirror at a pinned commit.
+            return URL(string:
+                "https://huggingface.co/emillykkegrann/fluid-speech-pro-GGUF/resolve/c59a820aaa793c7ef5d65b2d80f64d941c6f6f51/fluid-speech-pro-q4_k.gguf"
             )!
         case .base:
             return URL(string:
@@ -700,16 +748,11 @@ extension SpeechModelCatalog.Variant {
             return URL(string:
                 "https://huggingface.co/emillykkegrann/ekko-v1-tiny-GGUF/resolve/d60b91ae714fdccf4ecd7a9f22a06b349c87ffc1/ekko-v1-tiny-q5_0.gguf"
             )!
-        case .parakeetCpp:
-            // mudler's parakeet.cpp conversion of nvidia/parakeet-tdt-0.6b-v3, at a pinned commit.
-            return URL(string:
-                "https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-q4_k.gguf"
-            )!
         }
     }
 
     static func variant(forRemote url: URL) -> Self? {
-        fileBacked.first { $0.url == url }
+        all.first { $0.url == url }
     }
 }
 

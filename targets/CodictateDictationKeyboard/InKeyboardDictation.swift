@@ -4,9 +4,8 @@ import UIKit
 
 /// The In-keyboard path: one Dictation turn recorded (`KeyboardWebCapture`) and transcribed
 /// without the Host, so the user never leaves the app they type in, even with Codictate
-/// closed. Parakeet transcribes inside the keyboard (`KeyboardParakeet`); every other Speech
-/// Model runs in the Dictation AU (`KeyboardDictationAUClient`), which reads the recording
-/// from the App Group. Local to the keyboard: it writes no phase to the App Group, so the
+/// closed. Every Speech Model runs in the Dictation AU (`KeyboardDictationAUClient`), which
+/// reads the recording from the App Group. Local to the keyboard: it writes no phase to the App Group, so the
 /// Host never records the same words.
 ///
 /// Used only when `eligibility` says so; otherwise the keyboard keeps the Warm or Cold path.
@@ -39,7 +38,7 @@ final class InKeyboardDictation {
 
     private var phase: Phase = .idle
     /// The Speech Model of the turn in progress, read at its tap.
-    private var variant: SpeechModelCatalog.Variant = .parakeet
+    private var variant: SpeechModelCatalog.Variant = .base
     private var capture: KeyboardWebCapture?
     private var file: KeyboardPCMFile?
     private var userStopped = false
@@ -58,27 +57,18 @@ final class InKeyboardDictation {
     /// A capture that ends by itself with less than this recorded never really started
     /// (Dictus saw `context-interrupted` right after the app switcher).
     static let shortestCapture: TimeInterval = 0.5
-    static let firstUseMessage = "Transcribing. First use may take a minute..."
-    static let formattingMessage = "Formatting\u{2026}"
     private static let filePrefix = "kbd-local-"
 
     var isActive: Bool { phase != .idle }
     /// Capturing and not yet stopped: a tap now stops the turn.
     var isRecording: Bool { phase == .recording }
-    /// The processing state's message right after the stop: Parakeet's first-use line while
-    /// it is still compiling, nothing otherwise.
-    var processingMessageAtStop: String? {
-        variant == .parakeet && !KeyboardParakeet.shared.isLoaded ? Self.firstUseMessage : nil
-    }
 
     /// Speech Models whose transcription failed in the Dictation AU in this keyboard process:
-    /// their next taps use the Warm or Cold path. Parakeet's is `KeyboardParakeet.isSetAside`.
+    /// their next taps use the Warm or Cold path.
     private static var setAsideVariants: Set<SpeechModelCatalog.Variant> = []
 
-    /// Back to idle; the model may go on a memory warning again.
     private func endTurn() {
         phase = .idle
-        KeyboardParakeet.shared.isHeldForTurn = false
     }
 
     // MARK: - Eligibility
@@ -100,7 +90,7 @@ final class InKeyboardDictation {
         guard let variant = selectedVariant(suite: suite) else {
             return (false, "unknown Speech Model \(suite.string(forKey: KbdSuite.preferredVariantKey) ?? "")")
         }
-        if variant == .parakeet ? KeyboardParakeet.shared.isSetAside : setAsideVariants.contains(variant) {
+        if setAsideVariants.contains(variant) {
             return (false, "set aside for \(variant.rawValue) in this process")
         }
         // The Language Lock, as the Host checks it: an explicitly picked language the Speech
@@ -113,23 +103,16 @@ final class InKeyboardDictation {
         if let blocked = publishedReadinessBlock(suite: suite) {
             return (false, "Dictation Readiness blocked: \(blocked)")
         }
-        if variant == .parakeet {
-            guard KeyboardParakeet.modelIsReady(suite: suite) else { return (false, "Parakeet not ready in the App Group") }
-        } else {
-            // What `ModelManager.modelIsReady` reads in the Host: the weights, and for ekko the
-            // Punctuation Model too.
-            guard SpeechModelCatalog.filesAreInstalled(for: variant) else {
-                return (false, "\(variant.rawValue) files not in the App Group")
-            }
+        // What `ModelManager.modelIsReady` reads in the Host: the weights, and for ekko the
+        // Punctuation Model too.
+        guard SpeechModelCatalog.filesAreInstalled(for: variant) else {
+            return (false, "\(variant.rawValue) files not in the App Group")
         }
         // This process keeps the permission it read when it started, so the Host's own
         // reading counts too (`DictationReadiness`). WebKit still checks when it opens the mic.
         guard AVAudioApplication.shared.recordPermission == .granted
                 || suite.bool(forKey: KbdSuite.hostMicrophoneGrantedKey)
         else { return (false, "microphone not granted") }
-        if variant == .parakeet {
-            guard KeyboardParakeet.deviceFits else { return (false, "no Neural Engine or under 5 GiB") }
-        }
         // S1-mini does not block: it cannot run in the keyboard, so a warm Host (checked
         // below) formats as before, and without one the Dictation AU formats the text out of
         // process (`KeyboardDictationAUClient`).
@@ -146,18 +129,9 @@ final class InKeyboardDictation {
         guard [KbdSuite.phaseIdle, KbdSuite.phaseReady, KbdSuite.phaseFailed].contains(shared) else {
             return (false, "shared phase is \(shared)")
         }
-        // The other Speech Models run in the Dictation AU's process, not under the keyboard's
-        // memory limit; the keyboard only writes the recording to disk.
-        guard variant == .parakeet else { return (true, "eligible (\(variant.rawValue) in the Dictation AU)") }
-        let parakeet = KeyboardParakeet.shared
-        if let blocked = parakeet.loadBlockedReason() { return (false, blocked) }
-        let memory = KeyboardParakeet.memory()
-        guard KeyboardParakeetBudget.allowsTranscription(
-            footprint: memory.footprint, available: memory.available, audioSeconds: KeyboardParakeetBudget.longestAudio
-        ) else {
-            return (false, "short of memory for a \(Int(KeyboardParakeetBudget.longestAudio)) s turn \(memory)")
-        }
-        return (true, "eligible (parakeet in the keyboard)")
+        // The Speech Model runs in the Dictation AU's process, not under the keyboard's memory
+        // limit; the keyboard only writes the recording to disk.
+        return (true, "eligible (\(variant.rawValue) in the Dictation AU)")
     }
 
     /// The blocked reason in the Host's published `dictationReadiness` JSON, or nil when it
@@ -180,27 +154,20 @@ final class InKeyboardDictation {
 
     // MARK: - Lifecycle
 
-    /// Loads the capture page (no microphone) and, for Parakeet, starts loading it, off the
-    /// tap's path. The Dictation AU's models load when a turn starts.
+    /// Loads the capture page (no microphone), off the tap's path. The Dictation AU's models
+    /// load when a turn starts.
     func prepare(in host: UIView) {
         if capture == nil { makeCapture(in: host) }
-        if Self.selectedVariant(suite: Self.suite) == .parakeet {
-            KeyboardParakeet.shared.warmUp()
-        }
         removeLeftoverRecordings()
     }
 
     /// Starts a turn. False when it cannot start, and the tap should use the existing path.
     func start(in host: UIView) -> Bool {
         guard phase == .idle, let variant = Self.selectedVariant(suite: Self.suite) else { return false }
-        if variant == .parakeet {
-            guard KeyboardParakeet.shared.warmUp() else { return false }
-        }
         if capture == nil { makeCapture(in: host) }
         self.variant = variant
         generation += 1
         phase = .recording
-        KeyboardParakeet.shared.isHeldForTurn = variant == .parakeet
         userStopped = false
         file = nil
         otherAudioAtStart = AVAudioSession.sharedInstance().isOtherAudioPlaying
@@ -213,14 +180,9 @@ final class InKeyboardDictation {
             guard let self, self.phase == .recording, (self.file?.frames ?? 0) == 0 else { return }
             self.abandonCapture(fallBack: "no audio \(Self.firstAudioDeadline) s after the tap")
         }
-        AppGroupLog.write("[Keyboard] In-keyboard turn started with \(variant.rawValue) \(KeyboardParakeet.memory())")
-        // The Speech Model (other than Parakeet) and S1-mini load in the Dictation AU's
-        // process while the user speaks.
-        if variant != .parakeet {
-            KeyboardDictationAUClient.shared.prewarm(variant: variant.rawValue)
-        } else if KeyboardDictationAUClient.isWanted(suite: Self.suite) {
-            KeyboardDictationAUClient.shared.prewarm()
-        }
+        AppGroupLog.write("[Keyboard] In-keyboard turn started with \(variant.rawValue) \(ProcessMemory.current())")
+        // The Speech Model and S1-mini load in the Dictation AU's process while the user speaks.
+        KeyboardDictationAUClient.shared.prewarm(variant: variant.rawValue)
         return true
     }
 
@@ -329,39 +291,10 @@ final class InKeyboardDictation {
             return
         }
         phase = .transcribing
-        guard variant == .parakeet else {
-            transcribeInDictationAU(file.url, seconds: seconds)
-            return
-        }
-        let parakeet = KeyboardParakeet.shared
-        // A load still running at the stop is compiling the model: warm loads take 0.3 s.
-        onProcessing?(parakeet.isLoaded ? nil : Self.firstUseMessage)
-        let turn = generation
-        let url = file.url
-        Task { @MainActor [weak self] in
-            var outcome: Outcome
-            do {
-                let text = try await parakeet.transcribe(url, audioSeconds: seconds)
-                // The Host treats an empty transcript as no speech.
-                outcome = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .noSpeech : .text(text)
-            } catch {
-                parakeet.setAside("transcription failed: \(error.localizedDescription)")
-                outcome = .failed("Transcription failed: \(error.localizedDescription)")
-            }
-            try? FileManager.default.removeItem(at: url)
-            guard let self, self.generation == turn else { return }
-            if case .text(let text) = outcome, KeyboardDictationAUClient.isWanted(suite: Self.suite) {
-                self.onProcessing?(Self.formattingMessage)
-                outcome = await Self.format(text)
-                guard self.generation == turn else { return }
-            }
-            self.file = nil
-            self.endTurn()
-            self.onFinish?(outcome)
-        }
+        transcribeInDictationAU(file.url, seconds: seconds)
     }
 
-    /// Every Speech Model but Parakeet: one request to the Dictation AU, which transcribes
+    /// One request to the Dictation AU, which transcribes
     /// the recording as the Host would and formats it with S1-mini when eligible. There is no
     /// model in the keyboard to fall back on, so a failure is shown and sets the path aside
     /// for this Speech Model, and the next tap goes to the Host.
@@ -415,32 +348,7 @@ final class InKeyboardDictation {
         AppGroupLog.write("[Keyboard] In-keyboard path set aside for \(variant.rawValue): \(reason)")
     }
 
-    // MARK: - Formatting
-
     private static var suite: UserDefaults? { UserDefaults(suiteName: KbdSuite.suiteName) }
-
-    /// S1-mini in the Dictation AU, as the Host's `formatIfEligible` would run it. Never
-    /// fails the turn: any fault or the timeout gives back Parakeet's text, and a successful
-    /// empty cleanup is no speech, as on the Host.
-    private static func format(_ text: String) async -> Outcome {
-        let suite = suite
-        let result = await withCheckedContinuation { continuation in
-            KeyboardDictationAUClient.shared.format(
-                text,
-                // Eligibility pins Parakeet to the automatic Transcription Language.
-                languageId: suite?.string(forKey: KbdSuite.transcriptionLanguageKey) ?? "auto",
-                style: suite?.string(forKey: KbdSuite.formattingStyleKey),
-                context: suite?.string(forKey: KbdSuite.formattingContextKey),
-                timeout: KeyboardDictationAUClient.timeout(for: text)
-            ) { continuation.resume(returning: $0) }
-        }
-        switch result {
-        case .formatted(let output):
-            return output.isEmpty ? .noSpeech : .text(output)
-        case .original:
-            return .text(text)
-        }
-    }
 
     // MARK: - Helpers
 

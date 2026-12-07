@@ -13,7 +13,7 @@
  *  5. Patches AppDelegate (bootstrap on every launch, codictateapp://keyboard-record and
  *     keyboard-session, background URLSession events for Speech Model downloads) and
  *     SceneDelegate (React Native starts only in the foreground; host links stay native).
- *  6. Adds App Group entitlement, keyboard extension (Swift-only; FluidAudio via withFluidAudio), links the ASR bridges + ModelManager into the app target via node-xcode (never hand-edit project.pbxproj).
+ *  6. Adds App Group entitlement, keyboard extension (Swift-only), links the ASR bridges + ModelManager into the app target via node-xcode (never hand-edit project.pbxproj).
  *
  * All Xcode edits live in this plugin only. Do not hand-edit ios/*.xcodeproj; prebuild regenerates ios/.
  */
@@ -37,9 +37,8 @@ const APP_GROUP_ID = "group.app.codictate";
 const DEPLOYMENT_TARGET = "17.0";
 
 /**
- * Keyboard extension: UI, the App Group bridge, and the In-keyboard path (WebKit capture +
- * Parakeet through FluidAudio, which withFluidAudio links to this target, and the client of
- * the Dictation AU, which runs the other Speech Models). Every file here must also be in
+ * Keyboard extension: UI, the App Group bridge, and the In-keyboard path (WebKit capture and
+ * the client of the Dictation AU, which runs every Speech Model). Every file here must also be in
  * targets/CodictateDictationKeyboard/, which Step 1 copies wholesale. withFormattingAU adds
  * the AU's contract, the App Group log and the Host's SpeechModelCatalog.swift, which the
  * keyboard compiles too.
@@ -49,7 +48,6 @@ const EXTENSION_SOURCES = [
   "DictationKeyboardView.swift",
   "InKeyboardDictation.swift",
   "KeyboardWebCapture.swift",
-  "KeyboardParakeet.swift",
   "KeyboardDictationAUClient.swift",
   "DictatePill.swift",
   "SpeechModelSwitcher.swift",
@@ -736,12 +734,6 @@ function syncKeyboardExtensionAndWireHostTranscription(
     );
     ensureSourceFileBuiltByMainAppTarget(
       project,
-      `${appTargetName}/ParakeetEngine.swift`,
-      hostSourceGroup,
-      appUuid,
-    );
-    ensureSourceFileBuiltByMainAppTarget(
-      project,
       `${appTargetName}/WhisperEngine.swift`,
       hostSourceGroup,
       appUuid,
@@ -760,7 +752,7 @@ function syncKeyboardExtensionAndWireHostTranscription(
     );
     ensureSourceFileBuiltByMainAppTarget(
       project,
-      `${appTargetName}/EkkoEngine.swift`,
+      `${appTargetName}/ParakeetCppEngine.swift`,
       hostSourceGroup,
       appUuid,
     );
@@ -855,7 +847,7 @@ function syncKeyboardExtensionAndWireHostTranscription(
   );
 }
 
-/** Reset extension target to a Swift-only keyboard (no Obj-C++ bridges; Parakeet comes from the FluidAudio package). */
+/** Reset extension target to a Swift-only keyboard (no Obj-C++ bridges; the Dictation AU runs the Speech Models). */
 function patchKeyboardExtensionBuildSettings(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   project: any,
@@ -1034,7 +1026,7 @@ function patchAppDelegate(source: string, recorderBody: string): string {
   }
 
   // Every launch, including a background one that never connects a scene: observers,
-  // the Parakeet migration, the background download session, stale state recovery.
+  // the Speech Model migration, the background download session, stale state recovery.
   if (!ad.includes("KeyboardHostRecorder.shared.bootstrap()")) {
     const anchor = "  ) -> Bool {\n    let delegate = ReactNativeDelegate()";
     if (!ad.includes(anchor)) {
@@ -1496,9 +1488,8 @@ const withKeyboardExtension: ConfigPlugin = (config) => {
 
   // Step 3: Add the keyboard extension target. Registered last on purpose: Expo runs
   // mods of the same type in reverse registration order, so this runs before every other
-  // xcodeproj mod above, and withFluidAudio (inside this plugin in app.config.ts) runs
-  // after it. A clean prebuild (the default since SDK 57) then finds the target in place
-  // for the source sync, the host dependency and the FluidAudio link.
+  // xcodeproj mod above. A clean prebuild (the default since SDK 57) then finds the target
+  // in place for the source sync and the host dependency.
   config = withXcodeProject(config, (c) => {
     const project = c.modResults;
 

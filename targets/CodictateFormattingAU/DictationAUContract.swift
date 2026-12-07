@@ -7,8 +7,7 @@ import Foundation
 /// Compiled into both targets. The component codes repeat the ones in the AU's Info.plist.
 ///
 /// Every exchange is synchronous (`AUMessageChannel.callAudioUnit`) and answers at once:
-/// `format` and `transcribe` start the work and `poll` reads its state, so no call blocks on
-/// a model. One request at a time; a new one replaces the one before. An empty answer means
+/// `transcribe` starts the work and `poll` reads its state, so no call blocks on a model. One request at a time; a new one replaces the one before. An empty answer means
 /// the AU's process is gone.
 enum DictationAUContract {
     static let messageChannelName = "app.codictate.dictation-au"
@@ -24,16 +23,12 @@ enum DictationAUContract {
     }
 
     enum Command: String {
-        /// Loads S1-mini if it is selected, ready and not loaded, and with `variant` (any
-        /// Speech Model but `parakeet`) that Speech Model too. Frees S1-mini when it is no
-        /// longer selected, and with `variant` `parakeet` the loaded Speech Model (the
-        /// keyboard's model switcher). Answers `accepted`.
+        /// Loads S1-mini if it is selected, ready and not loaded, and with `variant` that
+        /// Speech Model too, in place of the one loaded before. Frees S1-mini when it is no
+        /// longer selected. Answers `accepted`.
         case prewarm
-        /// Starts formatting `text` (with `requestID`, `languageId`, `style`, `context`).
-        /// For the In-keyboard path's Parakeet turns. Answers `accepted`.
-        case format
         /// Starts transcribing the WAV at `wavPath` (relative to the App Group container,
-        /// inside `KeyboardRecordings/`) with `variant` (any Speech Model but `parakeet`) and
+        /// inside `KeyboardRecordings/`) with `variant` (any Speech Model) and
         /// the stored Transcription Language `languageId`, as the Host would: Language Lock,
         /// Dictation Readiness, the engine, Punctuation Restoration for ekko, then S1-mini
         /// when eligible. `audioSeconds` is for the logs. Answers `accepted`.
@@ -56,13 +51,13 @@ enum DictationAUContract {
         case transcribed
         /// `transcribe`: Dictation Readiness refused the turn (`reason`); nothing ran.
         case blocked
-        /// `format`: S1-mini cleaned the text. An empty `text` is a successful cleanup with no
-        /// output.
+        /// Inside the AU only: S1-mini cleaned the text. An empty `text` is a successful
+        /// cleanup with no output.
         case formatted
-        /// `format`: S1-mini did not run (`reason`): deliver the original text.
+        /// Inside the AU only: S1-mini did not run (`reason`). Also the state before any request.
         case unchanged
-        /// `format`: S1-mini failed (`reason`): deliver the original text. `transcribe`: the
-        /// Speech Model failed (`reason`): there is no text.
+        /// `transcribe`: the Speech Model failed (`reason`): there is no text. Inside the AU,
+        /// also S1-mini failing (`reason`), after which the transcript is delivered.
         case failed
     }
 
@@ -71,8 +66,6 @@ enum DictationAUContract {
         static let requestID = "requestID"
         static let text = "text"
         static let languageId = "languageId"
-        static let style = "style"
-        static let context = "context"
         static let variant = "variant"
         static let wavPath = "wavPath"
         static let audioSeconds = "audioSeconds"

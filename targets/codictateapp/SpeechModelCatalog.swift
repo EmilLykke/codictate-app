@@ -5,24 +5,27 @@ import Foundation
 /// Model's Language Lock, files and readiness. Nothing here downloads, posts notifications or
 /// uses UIKit; that is `ModelManager`'s, which names these types `ModelManager.Variant`,
 /// `ModelManager.PinnedFile` and `ModelManager.PunctuationModel` and adds the download URLs.
-///
-/// Parakeet's readiness is not here: FluidAudio's folder and the Host's `parakeetModelReady`
-/// flag decide it (`ParakeetModelManager`, `KeyboardParakeet.modelIsReady`).
 enum SpeechModelCatalog {
 
     /// A Speech Model: its id, its weights and its declared capabilities (its download URL is
     /// the Host's: `ModelManager.swift`). Keep in sync with `AppGroupModelManager.Variant` and
-    /// the canonical table in `docs/adr/0001-crispasr-as-the-ios-asr-harness.md`.
+    /// the Speech Model table in AGENTS.md.
     enum Variant: String {
+        /// Parakeet V3: NVIDIA's original Parakeet TDT 0.6B v3, a q4_k GGUF from its Mirror.
         case parakeet = "parakeet"
         case base = "base"
         case baseEn = "base_en"
         case hviske = "hviske"
         case ekko = "ekko"
-        /// Experiment: NVIDIA Parakeet TDT 0.6B v3 as a q4_k GGUF on parakeet.cpp (the ekko
-        /// path, `EkkoEngine`), to compare its load time, speed and memory on a device with
-        /// FluidAudio's Neural Engine `parakeet`. Multilingual, automatic language, punctuated.
-        case parakeetCpp = "parakeet_cpp"
+        /// Fluid Speech Pro: FluidVoice's fine-tune of Parakeet TDT 0.6B v3, a q4_k GGUF from
+        /// its Mirror. Always named as FluidVoice's, never as NVIDIA's Parakeet.
+        case fluidSpeechPro = "fluid_speech_pro"
+
+        /// Stored ids an older build wrote that now mean another Speech Model:
+        /// `parakeet_cpp`, the test build of Parakeet on parakeet.cpp, whose GGUF is
+        /// byte-identical to Parakeet V3's. The Host rewrites them at launch
+        /// (`ModelManager.migrateSpeechModelsIfNeeded`).
+        static let retiredIds: [String: Variant] = ["parakeet_cpp": .parakeet]
 
         /// The Transcription Language id meaning "let the Speech Model decide".
         static let automaticLanguageId = "auto"
@@ -31,42 +34,40 @@ enum SpeechModelCatalog {
         /// Replaces the old `isWhisper` flag, which stopped being a sufficient
         /// discriminator the moment a third engine arrived.
         enum Engine: String {
-            /// FluidAudio's AsrManager, Core ML on the Neural Engine.
+            /// parakeet.cpp running NVIDIA's Parakeet architecture: Parakeet V3 and Fluid
+            /// Speech Pro, which take no language and write punctuated text.
             case parakeet
             /// crispasr's whisper backend.
             case whisper
             /// crispasr's cohere backend, the only runtime that reads hviske GGUF weights.
             case cohere
-            /// parakeet.cpp, the only runtime that reads ekko GGUF weights.
+            /// parakeet.cpp running ekko, whose Raw Transcript then gets Punctuation
+            /// Restoration. Its own engine: never called Parakeet, with its own loaded model.
             case ekko
-            /// parakeet.cpp running Parakeet TDT v3's GGUF (the experiment). Its own engine,
-            /// not `.ekko`: no Punctuation Restoration, and its own loaded model.
-            case parakeetCpp
         }
 
         var engine: Engine {
             switch self {
-            case .parakeet: return .parakeet
+            case .parakeet, .fluidSpeechPro: return .parakeet
             case .base, .baseEn: return .whisper
             case .hviske: return .cohere
             case .ekko: return .ekko
-            case .parakeetCpp: return .parakeetCpp
             }
         }
 
         var label: String {
             switch self {
-            case .parakeet: return "Parakeet TDT v3"
+            case .parakeet: return "Parakeet V3"
             case .base: return "Base (Q5_1)"
             case .baseEn: return "Base.en (Q5_1)"
             case .hviske: return "Hviske V5 Tiny Q5"
             case .ekko: return "Ekko V1 Tiny Q5"
-            case .parakeetCpp: return "Parakeet v3 GGUF (test)"
+            case .fluidSpeechPro: return "Fluid Speech Pro"
             }
         }
 
         /// The short name the keyboard's model switcher shows. Model names keep their own
-        /// spelling and casing.
+        /// spelling and casing. Bare "Parakeet" is only ever NVIDIA's original.
         var shortName: String {
             switch self {
             case .parakeet: return "Parakeet"
@@ -74,7 +75,18 @@ enum SpeechModelCatalog {
             case .baseEn: return "Whisper base.en"
             case .hviske: return "hviske"
             case .ekko: return "ekko"
-            case .parakeetCpp: return "Parakeet GGUF"
+            case .fluidSpeechPro: return "Fluid Pro"
+            }
+        }
+
+        /// Who made it and what it covers, for the keyboard's model panel, where a tile is
+        /// about 118 pt wide; nil shows the Language Lock instead. Fluid Speech Pro's always
+        /// names FluidVoice, so it is never taken for NVIDIA's original.
+        var keyboardHint: String? {
+            switch self {
+            case .parakeet: return "NVIDIA \u{00B7} 25 languages"
+            case .fluidSpeechPro: return "FluidVoice fine-tune"
+            case .base, .baseEn, .hviske, .ekko: return nil
             }
         }
 
@@ -84,18 +96,18 @@ enum SpeechModelCatalog {
         /// is why the lock is declared data rather than a runtime guess.
         var supportedLanguages: [String]? {
             switch self {
-            case .parakeet, .parakeetCpp: return nil
+            case .parakeet, .fluidSpeechPro: return nil
             case .base: return nil
             case .baseEn: return ["en"]
             case .hviske, .ekko: return ["da"]
             }
         }
 
-        /// Parakeet takes no language input at all, so it locks to automatic rather
-        /// than to a list of codes.
+        /// Parakeet V3 and Fluid Speech Pro take no language input at all, so they lock to
+        /// automatic rather than to a list of codes.
         var locksLanguageToAutomatic: Bool {
             switch self {
-            case .parakeet, .parakeetCpp: return true
+            case .parakeet, .fluidSpeechPro: return true
             case .base, .baseEn, .hviske, .ekko: return false
             }
         }
@@ -111,7 +123,7 @@ enum SpeechModelCatalog {
         /// Human-readable form of the Language Lock, for the Dictation Readiness message.
         var languageLockLabel: String {
             switch self {
-            case .parakeet, .parakeetCpp: return "automatic language detection"
+            case .parakeet, .fluidSpeechPro: return "automatic language detection"
             case .base: return "every language"
             case .baseEn: return "English"
             case .hviske, .ekko: return "Danish"
@@ -144,12 +156,14 @@ enum SpeechModelCatalog {
 
         var filename: String {
             switch self {
-            case .parakeet: return ""
+            // The same name the parakeet_cpp test build used for the same bytes, so a file it
+            // downloaded is Parakeet V3's without a move.
+            case .parakeet: return "parakeet-tdt-0.6b-v3-q4_k.gguf"
             case .base: return "ggml-base-q5_1.bin"
             case .baseEn: return "ggml-base.en-q5_1.bin"
             case .hviske: return "hviske-v5-tiny-q5_0.gguf"
             case .ekko: return "ekko-v1-tiny-q5_0.gguf"
-            case .parakeetCpp: return "parakeet-tdt-0.6b-v3-q4_k.gguf"
+            case .fluidSpeechPro: return "fluid-speech-pro-q4_k.gguf"
             }
         }
 
@@ -158,16 +172,21 @@ enum SpeechModelCatalog {
         /// Models fetched from an unpinned `main`, which only get the `minBytes` floor.
         var pinnedFile: PinnedFile? {
             switch self {
-            case .parakeet, .base, .baseEn, .hviske: return nil
+            case .base, .baseEn, .hviske: return nil
             case .ekko:
                 return PinnedFile(
                     bytes: 134_710_976,
                     sha256: "f5380485d80d552ae46313185126d7ade54b2e7360cb0d15b91f1ab26ced7791"
                 )
-            case .parakeetCpp:
+            case .parakeet:
                 return PinnedFile(
                     bytes: 675_200_864,
                     sha256: "993d73feb4206dadda865ab25bd64b50c48dc4d013c3bf6126a721f28b1d5ee8"
+                )
+            case .fluidSpeechPro:
+                return PinnedFile(
+                    bytes: 675_201_184,
+                    sha256: "b903c2e271de38a7275561ec782bf653a846eb6f4b06c5f6aa437958c50d2fae"
                 )
             }
         }
@@ -175,18 +194,15 @@ enum SpeechModelCatalog {
         /// Sanity floor for "these are real weights, not a truncated file or an error page".
         var minBytes: Int64 {
             switch self {
-            case .parakeet: return 0
             case .base, .baseEn: return 50 * 1024 * 1024
             case .hviske: return 150 * 1024 * 1024
-            case .ekko, .parakeetCpp: return pinnedFile?.bytes ?? 0
+            case .ekko, .parakeet, .fluidSpeechPro: return pinnedFile?.bytes ?? 0
             }
         }
 
-        /// Every Speech Model whose weights are a single file in the App Group container.
-        /// ekko's weights are, though it also needs the Punctuation Model to count as ready.
-        static let fileBacked: [Variant] = [.base, .baseEn, .hviske, .ekko, .parakeetCpp]
-
-        static let all: [Variant] = [.parakeet, .base, .baseEn, .hviske, .ekko, .parakeetCpp]
+        /// Every Speech Model: each one's weights are a single file in the App Group
+        /// container. ekko's are, though it also needs the Punctuation Model to count as ready.
+        static let all: [Variant] = [.parakeet, .fluidSpeechPro, .base, .baseEn, .hviske, .ekko]
     }
 
     /// A downloaded file's pinned size and sha256.
@@ -228,10 +244,9 @@ enum SpeechModelCatalog {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.app.codictate")
     }
 
-    /// Where a file-backed Speech Model's weights live; nil for Parakeet.
+    /// Where a Speech Model's weights live; nil without an App Group container.
     static func weightsPath(for variant: Variant) -> String? {
-        guard variant != .parakeet else { return nil }
-        return containerURL?.appendingPathComponent(variant.filename).path
+        containerURL?.appendingPathComponent(variant.filename).path
     }
 
     /// The weights are on disk at their `minBytes` floor.
@@ -255,14 +270,12 @@ enum SpeechModelCatalog {
         }
     }
 
-    /// A file-backed Speech Model can run: its weights are on disk, and for ekko the
-    /// Punctuation Model too (its Raw Transcript is lowercase and unpunctuated, and
-    /// Punctuation Restoration always runs on it). Always false for Parakeet.
+    /// A Speech Model can run: its weights are on disk, and for ekko the Punctuation Model
+    /// too (its Raw Transcript is lowercase and unpunctuated, and Punctuation Restoration
+    /// always runs on it).
     static func filesAreInstalled(for variant: Variant) -> Bool {
         switch variant {
-        case .parakeet:
-            return false
-        case .base, .baseEn, .hviske, .parakeetCpp:
+        case .parakeet, .fluidSpeechPro, .base, .baseEn, .hviske:
             return weightsArePresent(variant)
         case .ekko:
             return weightsArePresent(variant) && punctuationModelIsInstalled

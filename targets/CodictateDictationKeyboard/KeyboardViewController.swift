@@ -17,7 +17,6 @@ enum KbdSuite {
     /// model switcher writes `preferredModelVariant` too.
     static let preferredVariantKey = "preferredModelVariant"
     static let transcriptionLanguageKey = "transcriptionLanguageId"
-    static let parakeetModelReadyKey = "parakeetModelReady"
     static let hostMicrophoneGrantedKey = "hostMicrophoneGranted"
     /// Dictation Readiness JSON the Host publishes (`KeyboardDictationBridge.dictationReadinessKey`).
     static let dictationReadinessKey = "dictationReadiness"
@@ -66,10 +65,6 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
     private var phasePollTimer: Timer?
     private var resultPollTimer: Timer?
     private var startFallbackTimer: Timer?
-    /// Reveals the "getting ready" line only for a load that is still running after this
-    /// long: a warm load (0.3 s) never shows it, a first-time compile (about 15 s) does.
-    private var preparingRevealTimer: Timer?
-    private static let preparingRevealDelay: TimeInterval = 1
     /// The space key's last insert, for double-space to ". ".
     private var lastSpaceAt: CFTimeInterval?
     private static let doubleSpaceWindow: CFTimeInterval = 0.6
@@ -156,10 +151,6 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
         inKeyboard.onLevel = { [weak self] levels in
             self?.keyboardView.setInputLevels(levels)
         }
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(parakeetLoadingChanged),
-            name: KeyboardParakeet.loadingDidChange, object: nil
-        )
     }
 
     override func viewWillLayoutSubviews() {
@@ -304,13 +295,12 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
         }
         startPhasePolling()
         refreshTextTraits()
-        parakeetLoadingChanged()
         // The app may have changed the Speech Model while the keyboard was away.
         refreshSpeechModelChip(animated: false)
     }
 
-    /// After the first frame: preloads the In-keyboard path's capture page (and Parakeet when
-    /// it is the Speech Model), so a tap finds them ready.
+    /// After the first frame: preloads the In-keyboard path's capture page, so a tap finds it
+    /// ready.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         releaseSystemGestureDelays()
@@ -332,8 +322,6 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
         restoreSystemTouchCancellation()
         loggedRecognizersAtAppear = false
         loggedRecognizersForPanel = false
-        preparingRevealTimer?.invalidate()
-        preparingRevealTimer = nil
         // The microphone must never outlive the keyboard; a turn cut short is discarded.
         if inKeyboard.isActive {
             inKeyboard.cancel()
@@ -341,11 +329,6 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
         }
         // The Dictation AU's models must not stay loaded for a hidden keyboard.
         KeyboardDictationAUClient.shared.disconnect()
-    }
-
-    override func didReceiveMemoryWarning() {
-        super.didReceiveMemoryWarning()
-        KeyboardParakeet.shared.handleMemoryWarning()
     }
 
     // MARK: DictationKeyboardViewDelegate
@@ -357,7 +340,7 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
             inKeyboard.stop()
             // The page flushes its last buffer before transcribing starts (up to 1.5 s): show
             // the stop at once. `onProcessing` sets the final message.
-            viewState = .processing(message: inKeyboard.processingMessageAtStop)
+            viewState = .processing(message: nil)
             return
         }
         suite?.synchronize()
@@ -434,23 +417,21 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
 
     /// Every installed Speech Model (the files the In-keyboard path checks), dimmed when its
     /// Language Lock rejects the stored Transcription Language, and S1-mini's switch when it
-    /// is downloaded.
+    /// is downloaded. A tile's hint is its maker and reach (`keyboardHint`) or its languages.
     func speechModelPanelContent() -> SpeechModelPanelContent {
         guard let suite else { return SpeechModelPanelContent(models: [], formattingIsOn: nil) }
         suite.synchronize()
         typealias Variant = SpeechModelCatalog.Variant
         let current = InKeyboardDictation.selectedVariant(suite: suite)
         let languageId = suite.string(forKey: KbdSuite.transcriptionLanguageKey) ?? Variant.automaticLanguageId
-        let models = Variant.all.filter { variant in
-            variant == .parakeet
-                ? KeyboardParakeet.modelIsReady(suite: suite)
-                : SpeechModelCatalog.filesAreInstalled(for: variant)
-        }.map { variant in
+        let models = Variant.all.filter(SpeechModelCatalog.filesAreInstalled(for:)).map { variant in
             let accepts = variant.accepts(languageId: languageId)
             return SpeechModelOption(
                 id: variant.rawValue,
                 name: variant.shortName,
-                hint: accepts ? Self.languageHint(variant) : "Not for \(Self.languageName(languageId))",
+                hint: accepts
+                    ? variant.keyboardHint ?? Self.languageHint(variant)
+                    : "Not for \(Self.languageName(languageId))",
                 isAvailable: accepts,
                 isCurrent: variant == current
             )
@@ -480,21 +461,12 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
     /// Frees what the previous Speech Model held and loads the new one, as the keyboard's
     /// appearance and a turn's start would.
     private func prepareSpeechModel(_ variant: SpeechModelCatalog.Variant, replacing previous: SpeechModelCatalog.Variant?) {
-        if previous == .parakeet {
-            KeyboardParakeet.shared.releaseForOtherSpeechModel()
-        }
         let verdict = InKeyboardDictation.eligibility(hasFullAccess: hasFullAccess, suite: suite, forTap: false)
-        AppGroupLog.write("[Keyboard] In-keyboard path after the switch: \(verdict.reason)")
-        if variant == .parakeet {
-            // The Dictation AU holds one Speech Model, which Parakeet turns never use.
-            KeyboardDictationAUClient.shared.prewarmIfRunning(variant: variant.rawValue)
-        }
+        AppGroupLog.write("[Keyboard] In-keyboard path after the switch from \(previous?.rawValue ?? "none"): \(verdict.reason)")
         guard verdict.eligible else { return }
-        // Loads Parakeet when it is the Speech Model; every other one loads in the AU.
+        // The Dictation AU loads the new Speech Model in place of the previous one.
         inKeyboard.prepare(in: view)
-        if variant != .parakeet {
-            KeyboardDictationAUClient.shared.prewarm(variant: variant.rawValue)
-        }
+        KeyboardDictationAUClient.shared.prewarm(variant: variant.rawValue)
     }
 
     func speechModelPanelDidChange(isOpen: Bool) {
@@ -516,7 +488,7 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
         postDarwinNotification(formattingChangedDarwinName)
         AppGroupLog.write("[Keyboard] S1-mini turned \(isOn ? "on" : "off") in the keyboard")
         let variant = InKeyboardDictation.selectedVariant(suite: suite)
-        let speechModel = variant == .parakeet ? nil : variant?.rawValue
+        let speechModel = variant?.rawValue
         guard isOn else {
             KeyboardDictationAUClient.shared.prewarmIfRunning(variant: speechModel)
             return
@@ -607,27 +579,6 @@ final class KeyboardViewController: UIInputViewController, DictationKeyboardView
         case .continue: return "continue"
         default: return "return"
         }
-    }
-
-    // MARK: Parakeet loading
-
-    /// Shows the quiet "getting ready" line while Parakeet loads in this process, but only
-    /// once the load has run `preparingRevealDelay`.
-    @objc private func parakeetLoadingChanged() {
-        preparingRevealTimer?.invalidate()
-        preparingRevealTimer = nil
-        guard KeyboardParakeet.shared.isLoading else {
-            keyboardView.setPreparing(false)
-            return
-        }
-        let timer = Timer(timeInterval: Self.preparingRevealDelay, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self, KeyboardParakeet.shared.isLoading else { return }
-                self.keyboardView.setPreparing(true)
-            }
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        preparingRevealTimer = timer
     }
 
     // MARK: In-keyboard path
