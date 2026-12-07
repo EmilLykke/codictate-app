@@ -17,19 +17,16 @@ Keyboard writes `phase=start` to the App Group and posts a Darwin notification. 
 The keyboard records and transcribes a Dictation turn without opening the Host, even when
 the app is closed, with any Speech Model. It captures with `getUserMedia` in a hidden
 `WKWebView` (WebKit records in its own process, so the keyboard's microphone restriction
-does not apply) into a WAV in the App Group's `KeyboardRecordings/`. Parakeet then
-transcribes inside the keyboard, on the Neural Engine through FluidAudio, loading the
-Host's models from the App Group; every other Speech Model runs in the Dictation AU, which
-reads the WAV and answers with the finished text. It writes no phase to the App Group.
-Eligible only with Full Access, the Speech Model's files in the App Group, a Transcription
-Language its Language Lock accepts, the Host's published Dictation Readiness not blocked,
-microphone granted, no Host warm session, and an idle shared phase; for Parakeet also a
-Neural Engine, 5 GiB of memory and room in the keyboard's memory limit. Otherwise the
-keyboard uses the Warm or Cold path. S1-mini does not block it: a warm Host records and
-formats as before, and without one the Dictation AU formats the text. A capture that fails
-to start hands that tap to the Cold path; a failed load or transcription shows
-"Transcription failed" and sets the path aside for that Speech Model in the keyboard
-process, so the next tap goes to the Host.
+does not apply) into a WAV in the App Group. Every Speech Model then runs in the Dictation
+AU, which reads the WAV and answers with the finished text; nothing is transcribed inside
+the keyboard itself. It writes no phase to the App Group. Eligible only with Full Access,
+the Speech Model's files in the App Group, a Transcription Language its Language Lock
+accepts, the Host's published Dictation Readiness not blocked, microphone granted, no Host
+warm session, and an idle shared phase. Otherwise the keyboard uses the Warm or Cold path.
+S1-mini does not block it: a warm Host records and formats as before, and without one the
+Dictation AU formats the text. A capture that fails to start hands that tap to the Cold
+path; a failed load or transcription shows "Transcription failed" and sets the path aside
+for that Speech Model in the keyboard process, so the next tap goes to the Host.
 _Avoid_: local dictation, keyboard ASR.
 
 ## Dictation AU
@@ -37,16 +34,13 @@ _Avoid_: local dictation, keyboard ASR.
 The `CodictateFormattingAU` extension (it kept the target name and bundle id it had as the
 Formatting AU): an Audio Unit with no interface and no audio work that the keyboard hosts
 out of process, so an In-keyboard Dictation turn gets every Speech Model and S1-mini
-without the Host. It is the UI kind of Audio Unit extension (`com.apple.AudioUnit-UI`)
-because iOS gives that kind no hard memory ceiling, unlike the keyboard. It runs the Host's
-own code on the App Group's files (`TranscriptionPipeline` with `WhisperEngine`,
-`CohereEngine`, `EkkoEngine`, `PunctuationRestorer`, `S1MiniFormatter`), so a turn is
-decoded and formatted exactly as in the Host: for Parakeet turns it only formats the
-keyboard's text, for every other Speech Model it transcribes, restores punctuation for ekko
-and formats, in one request. It loads the Speech Model and S1-mini when an In-keyboard turn
-starts, holds one Speech Model at a time, and frees everything when the keyboard goes away
-or memory runs short. It asks for Metal as the Host does and drops to the CPU for the rest
-of its process if Metal fails. Formatting never fails a Dictation turn: on any fault or
+without the Host. It is the kind of Audio Unit extension iOS gives no hard memory ceiling,
+unlike the keyboard. It runs the Host's own transcription on the App Group's files, so a
+turn is decoded and formatted exactly as in the Host: for every Speech Model it
+transcribes, restores punctuation for ekko and formats, in one request. It loads the Speech
+Model and S1-mini while the user speaks, holds one Speech Model at a time, and frees
+everything when the keyboard goes away or memory runs short. It uses the GPU as the Host
+does and drops to the CPU for the rest of its life if the GPU fails. Formatting never fails a Dictation turn: on any fault or
 after its timeout the keyboard inserts the unformatted text. Internal vocabulary; it never
 appears in user-facing copy.
 _Avoid_: plugin, effect, Formatting AU (its former name).
@@ -63,27 +57,23 @@ Passive Dynamic Island / lock-screen state after keyboard dictation completes. S
 
 ## Keyboard dictate button (visual states)
 
-On the Codictate keyboard extension, the Dictate button is a small capsule (`DictatePill`) at the right of a quiet 44 pt strip above the keys, with the dismiss glyph and the Keyboard model panel's chip at the strip's left. It carries no text: each phase has a fill and a glyph. **Idle** is a key-colored capsule (white in light mode, the dark key grey in dark mode, with the keys' shadow) and a mic; while Parakeet's first-time load runs (**preparing**) the mic dims beside a small spinner. **Recording** is red with five white level bars (they follow the audio on the In-keyboard path and breathe slowly on the Warm and Cold paths, where the keyboard hears nothing). **Transcribing** is orange with a white spinner; a delivered transcript shows a checkmark on the idle capsule for about a second. Besides the Keyboard model panel's chip, an error is the only text the strip ever shows: one short red line between the chip and the capsule that fades out after about 3 seconds, with the capsule back at idle. Distinct from the host app's orange mic indicator during a keyboard warm session.
+On the Codictate keyboard extension, the Dictate button is a small capsule (`DictatePill`) at the right of a quiet 44 pt strip above the keys, with the dismiss glyph and the Keyboard model panel's chip at the strip's left. It carries no text: each phase has a fill and a glyph. **Idle** is a key-colored capsule (white in light mode, the dark key grey in dark mode, with the keys' shadow) and a mic. **Recording** is red with five white level bars (they follow the audio on the In-keyboard path and breathe slowly on the Warm and Cold paths, where the keyboard hears nothing). **Transcribing** is orange with a white spinner; a delivered transcript shows a checkmark on the idle capsule for about a second. Besides the Keyboard model panel's chip, an error is the only text the strip ever shows: one short red line between the chip and the capsule that fades out after about 3 seconds, with the capsule back at idle. Distinct from the host app's orange mic indicator during a keyboard warm session.
 
 ## Keyboard model panel
 
 The keyboard's way to change the Speech Model without opening Codictate. A quiet chip right
-of the dismiss glyph names the current Speech Model (its short name: "Parakeet", "Whisper
-base", "hviske") with a small up-down chevron; it dims while a Dictation turn runs. Tapping
-it swaps the keys for the panel at the same height. The panel never scrolls: the installed
-Speech Models are key-like tiles, two to a row (name over its languages; the current one
-tinted with a checkmark), each dimmed with the reason ("Not for Danish") when its Language
-Lock rejects the stored Transcription Language. Below them, past a hairline, comes S1-mini's
-row with its switch when S1-mini is downloaded; a tap anywhere on the row flips it. Tiles
-shrink a little rather than scroll when they would not fit. Picking a tile writes
-`preferredModelVariant` exactly as the app does and loads the new Speech Model for the next
-tap; the switch writes `formattingModel`. The app and a running Host pick up both changes
+of the dismiss glyph names the current Speech Model (its short name: "Parakeet", "Fluid
+Pro", "Whisper base", "hviske") with a small up-down chevron; it dims while a Dictation turn
+runs. Tapping it swaps the keys for the panel at the same height. The panel never scrolls
+and its layout never shifts: the installed Speech Models are key-like tiles, three to a row,
+room for nine (name over a short hint, such as its languages or whose model it is; the
+current one tinted with a small checkmark), each dimmed with the reason ("Not for Danish")
+when its Language Lock rejects the stored Transcription Language. Below them, past a
+hairline, comes S1-mini's row with its switch when S1-mini is downloaded; a tap anywhere on
+the row flips it. A whole tile is its tap target. Picking a tile selects the Speech Model
+exactly as the app does and loads it for the next tap; the switch selects S1-mini. The app and a running Host pick up both changes
 (see AGENTS.md, Settings with two writers).
 _Avoid_: model picker, model menu.
-
-## First-time Parakeet processing
-
-Parakeet models load lazily via FluidAudio `AsrModels.downloadAndLoad` on the first transcribe of a install. While `parakeetModelReady` is false, the Live Activity shows extended copy ("first use may take a minute") and the keyboard's Dictate capsule shows its processing spinner. After the first successful transcribe, processing UI returns to generic "Transcribing...". On the In-keyboard path the keyboard compiles its own copy for the Neural Engine once per build (about 15 s); while that load runs, the idle capsule shows its dimmed mic with a small spinner (VoiceOver: "Getting ready").
 
 ## Host
 
@@ -96,8 +86,42 @@ Independent toggle via `AudioRecordingIntent`. Starting Action Button dictation 
 ## Speech Model
 
 One set of ASR weights the user can select, together with its id, its download and its
-declared capabilities. `parakeet`, `base`, `base_en`, `hviske` and `ekko` are Speech Models.
+declared capabilities. Parakeet V3, Fluid Speech Pro, Whisper base, Whisper base.en, hviske
+and ekko are Speech Models.
 _Avoid_: model variant, engine (a Speech Model is not the runtime that executes it).
+
+## Parakeet
+
+Two things, kept apart. As a Speech Engine, Parakeet is NVIDIA's Parakeet speech
+recognition architecture, which Codictate runs on parakeet.cpp; Parakeet V3 and Fluid Speech
+Pro both run on it. In anything a user reads, a bare "Parakeet" means only NVIDIA's
+original, the Speech Model Parakeet V3. ekko is its own Speech Engine and is never called
+Parakeet, whatever it was derived from.
+_Avoid_: Parakeet for Fluid Speech Pro or for ekko, Parakeet TDT v3 (its former name in the
+app).
+
+## Parakeet V3
+
+The Speech Model that is NVIDIA's original Parakeet TDT 0.6B v3: 25 European languages,
+detects the language itself (locked to Auto-detect), no Punctuation Restoration. Downloaded
+from a Mirror.
+_Avoid_: Parakeet TDT v3, Parakeet GGUF.
+
+## Fluid Speech Pro
+
+The Speech Model that is FluidVoice's fine-tune of Parakeet, built on NVIDIA Parakeet TDT
+0.6B v3 and Moondream Parakeet Ultra: 25 European languages, detects the language itself
+(locked to Auto-detect), no Punctuation Restoration. The app recommends it for multilingual
+dictation. Copy always credits FluidVoice, never NVIDIA alone, and never calls it plain
+Parakeet. Its short name is "Fluid Pro". Downloaded from a Mirror.
+_Avoid_: Parakeet Pro, Fluid Parakeet.
+
+## Mirror
+
+Codictate's hosted copy of a third-party model, pinned to one exact file, so a download
+never depends on the upstream repository staying unchanged or online. A Mirror carries the
+upstream licence and attribution and says what, if anything, was changed.
+_Avoid_: fork, re-upload.
 
 ## Formatting Model
 
@@ -109,18 +133,16 @@ content calls for a list and otherwise returns prose. Structure is not a user se
 ## ASR Harness
 
 The runtime library that loads a Speech Model's weights and produces a transcript.
-Codictate iOS has two, each linked as an xcframework: **crispasr** runs `base`, `base_en`
-and `hviske`, and **parakeet.cpp** runs `ekko`, whose GGUF crispasr cannot read. FluidAudio
-is the exception: Parakeet runs on Core ML through FluidAudio's own `AsrManager`, not on a
-Harness. ONNX Runtime, which runs the Punctuation Model, is not a Harness either: it
+Codictate iOS has two: **crispasr** runs Whisper base, Whisper base.en and hviske, and
+**parakeet.cpp** runs Parakeet V3, Fluid Speech Pro and ekko. ONNX Runtime, which runs the Punctuation Model, is not a Harness either: it
 recognises no speech. Harness is internal vocabulary and never appears in user-facing copy.
 _Avoid_: backend, engine, whisper.cpp (the last is a Harness implementation detail).
 
 ## Language Lock
 
 A Speech Model's declaration of which Transcription Languages it accepts. `hviske`
-and `ekko` lock to Danish, `base_en` to English, `parakeet` locks to automatic because it takes
-no language input at all, and `base` accepts the full list. A Locked Speech Model
+and `ekko` lock to Danish, `base_en` to English, Parakeet V3 and Fluid Speech Pro lock to
+automatic because they take no language input at all, and `base` accepts the full list. A Locked Speech Model
 disables the languages it cannot run rather than silently ignoring a selection,
 because feeding a Speech Model a language it does not support yields a fluent
 wrong-language transcript and never an error.

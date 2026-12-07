@@ -15,8 +15,8 @@ ekko is added **beside** hviske, not instead of it (codictate#88).
   nothing prebuilt to take, so `scripts/build-parakeet-xcframework.sh` builds the pinned tag
   (`v0.6.1`, commit `5c9b0fb`) into an xcframework (`ios-arm64` and
   `ios-arm64_x86_64-simulator`, Metal embedded, CLI, server, tests, CED and voice detection
-  off). The zip is published once as the `vendor-parakeet.cpp-v0.6.1` release asset of this
-  repo and fetched and sha256-checked like crispasr, so a normal build still compiles no
+  off). The zip is published once as a release asset of this repo (since ADR-0004,
+  `vendor-parakeet.cpp-v0.6.1-mmap`, built with our patch) and fetched and sha256-checked like crispasr, so a normal build still compiles no
   parakeet.cpp. Desktop pins the same tag, which keeps the "a Danish bug reproduces on either"
   property ADR-0001 cared about.
 - **A static parakeet library.** Rejected. crispasr.framework and llama.framework each carry
@@ -40,7 +40,8 @@ ekko is added **beside** hviske, not instead of it (codictate#88).
 ## Consequences
 
 - **Two ASR Harnesses, plus FluidAudio.** crispasr runs Whisper and hviske, parakeet.cpp runs
-  ekko, FluidAudio runs Parakeet.
+  ekko, FluidAudio runs Parakeet. (Since ADR-0004 parakeet.cpp also runs Parakeet V3 and
+  Fluid Speech Pro, built with our mmap patch, and FluidAudio is gone.)
 - **A vendor we build ourselves.** Bumping parakeet.cpp means re-running the build script,
   uploading a new release asset and re-pinning its sha256 (`scripts/vendor-manifest.ts`).
 - **ekko is one download with two parts.** Its GGUF and ekko-pnc's three runtime files come

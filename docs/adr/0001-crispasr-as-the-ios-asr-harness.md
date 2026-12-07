@@ -8,7 +8,8 @@ simulator slices carrying the cohere backend and embedded Metal shaders, so we l
 into the main app target and **delete `whisper.rn`**, whose only role in this repo was
 supplying whisper.cpp as a static library - it is imported from zero JavaScript files.
 FluidAudio keeps Parakeet, because Core ML on the Neural Engine beats a ggml Metal path
-we have not measured.
+we have not measured. (Superseded for Parakeet by ADR-0004: once measured on an iPhone,
+parakeet.cpp on Metal won, and FluidAudio was removed.)
 
 ## Considered Options
 
@@ -20,7 +21,8 @@ we have not measured.
 - **crispasr for all three, drop FluidAudio too.** Rejected: crispasr does carry a
   Parakeet backend, but it runs on ggml/Metal while FluidAudio runs Core ML on the Neural
   Engine. Trading measured ANE execution for unmeasured GPU execution to remove one
-  dependency is the wrong trade on a battery-powered device.
+  dependency is the wrong trade on a battery-powered device. (ADR-0004 later measured it
+  and moved Parakeet to parakeet.cpp, not crispasr.)
 - **Build crispasr from source for iOS.** The repo ships `build-ios.sh` and
   `build-xcframework.sh`, and a source build could strip unused backends and link
   statically. Rejected for now: it adds a CMake + Xcode toolchain step to the build and
