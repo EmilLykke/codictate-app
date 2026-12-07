@@ -78,6 +78,11 @@ private final class TranscriptionRouter {
     private let whisper = WhisperEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
     private let cohere = CohereEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
     private let ekko = EkkoEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
+    /// The Parakeet TDT v3 GGUF experiment on parakeet.cpp, its own instance of ekko's engine.
+    private let parakeetCpp = EkkoEngine(
+        variant: .parakeetCpp,
+        modelPath: { try await ModelManager.shared.ensureModel(variant: $0) }
+    )
     /// ekko-pnc, held for the life of the process like the engines. nil only without an App
     /// Group container, where ekko cannot be ready either.
     private let punctuation: PunctuationRestorer? = ModelManager.shared.punctuationModelDirectory
@@ -87,7 +92,7 @@ private final class TranscriptionRouter {
     private func pipeline(suite: UserDefaults) -> TranscriptionPipeline {
         TranscriptionPipeline(
             readiness: { DictationReadiness.shared.resolve(variant: $0, languageId: $1) },
-            engine: { [parakeet, whisper, cohere, ekko] variant in
+            engine: { [parakeet, whisper, cohere, ekko, parakeetCpp] variant in
                 switch variant.engine {
                 case .parakeet:
                     return parakeet
@@ -98,6 +103,8 @@ private final class TranscriptionRouter {
                     return cohere
                 case .ekko:
                     return ekko
+                case .parakeetCpp:
+                    return parakeetCpp
                 }
             },
             punctuation: punctuation,
@@ -114,8 +121,9 @@ private final class TranscriptionRouter {
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
             queue: .main
-        ) { [ekko = self.ekko] _ in
+        ) { [ekko = self.ekko, parakeetCpp = self.parakeetCpp] _ in
             ekko.unload()
+            parakeetCpp.unload()
         }
     }
 
@@ -153,6 +161,16 @@ private final class TranscriptionRouter {
             }
             if let punctuation {
                 Task { await punctuation.warmUp() }
+            }
+        case .parakeetCpp:
+            guard ModelManager.shared.modelIsReady(for: .parakeetCpp) else { return }
+            let parakeetCpp = parakeetCpp
+            Task {
+                do {
+                    try await parakeetCpp.warmUp()
+                } catch {
+                    NSLog("[KeyboardHost] Parakeet GGUF warm-up failed: \(error.localizedDescription)")
+                }
             }
         case .whisper, .cohere:
             return

@@ -13,6 +13,8 @@ final class AppGroupModelManager {
         case baseEn = "base_en"
         case hviske = "hviske"
         case ekko = "ekko"
+        /// Experiment: Parakeet TDT v3 as a GGUF on parakeet.cpp.
+        case parakeetCpp = "parakeet_cpp"
 
         /// The Transcription Language id meaning "let the Speech Model decide".
         static let automaticLanguageId = "auto"
@@ -23,6 +25,7 @@ final class AppGroupModelManager {
             case whisper
             case cohere
             case ekko
+            case parakeetCpp
         }
 
         var engine: Engine {
@@ -31,6 +34,7 @@ final class AppGroupModelManager {
             case .base, .baseEn: return .whisper
             case .hviske: return .cohere
             case .ekko: return .ekko
+            case .parakeetCpp: return .parakeetCpp
             }
         }
 
@@ -41,6 +45,7 @@ final class AppGroupModelManager {
             case .baseEn: return "Base.en (Q5_1)"
             case .hviske: return "Hviske V5 Tiny Q5"
             case .ekko: return "Ekko V1 Tiny Q5"
+            case .parakeetCpp: return "Parakeet v3 GGUF (test)"
             }
         }
 
@@ -48,7 +53,7 @@ final class AppGroupModelManager {
         /// `nil` means the full picker.
         var supportedLanguages: [String]? {
             switch self {
-            case .parakeet: return nil
+            case .parakeet, .parakeetCpp: return nil
             case .base: return nil
             case .baseEn: return ["en"]
             case .hviske, .ekko: return ["da"]
@@ -59,7 +64,7 @@ final class AppGroupModelManager {
         /// than to a list of codes.
         var locksLanguageToAutomatic: Bool {
             switch self {
-            case .parakeet: return true
+            case .parakeet, .parakeetCpp: return true
             case .base, .baseEn, .hviske, .ekko: return false
             }
         }
@@ -100,6 +105,7 @@ final class AppGroupModelManager {
             case .baseEn: return "ggml-base.en-q5_1.bin"
             case .hviske: return "hviske-v5-tiny-q5_0.gguf"
             case .ekko: return "ekko-v1-tiny-q5_0.gguf"
+            case .parakeetCpp: return "parakeet-tdt-0.6b-v3-q4_k.gguf"
             }
         }
 
@@ -111,10 +117,11 @@ final class AppGroupModelManager {
             case .hviske: return 150 * 1024 * 1024
             // The pinned size; the Host verifies its sha256 before installing it.
             case .ekko: return 134_710_976
+            case .parakeetCpp: return 675_200_864
             }
         }
 
-        static let all: [Variant] = [.parakeet, .base, .baseEn, .hviske, .ekko]
+        static let all: [Variant] = [.parakeet, .base, .baseEn, .hviske, .ekko, .parakeetCpp]
     }
 
     /// ekko-pnc, the Punctuation Model ekko needs: its App Group folder and the runtime
@@ -217,7 +224,7 @@ final class AppGroupModelManager {
         switch variant {
         case .parakeet:
             return parakeetModelDirectory?.path
-        case .base, .baseEn, .hviske, .ekko:
+        case .base, .baseEn, .hviske, .ekko, .parakeetCpp:
             return containerURL?.appendingPathComponent(variant.filename).path
         }
     }
@@ -227,7 +234,7 @@ final class AppGroupModelManager {
         switch variant {
         case .parakeet:
             return parakeetModelIsReady()
-        case .base, .baseEn, .hviske:
+        case .base, .baseEn, .hviske, .parakeetCpp:
             return weightsArePresent(variant)
         case .ekko:
             return weightsArePresent(variant) && punctuationModelIsInstalled

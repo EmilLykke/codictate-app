@@ -92,6 +92,19 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
     lockNote:
       'Ekko V1 Tiny Q5 transcribes Danish only. Auto-detect runs as Danish.',
   },
+  {
+    // Experiment: the same Parakeet TDT v3 as a q4_k GGUF (675,200,864 bytes) on
+    // parakeet.cpp instead of FluidAudio, to compare load time, speed and memory.
+    variant: 'parakeet_cpp',
+    label: 'Parakeet v3 GGUF (test)',
+    meta: 'parakeet.cpp · ~675 MB',
+    sizeMb: '675',
+    description: 'Test build of Parakeet TDT v3 on the GPU. 25 languages.',
+    // Like Parakeet, it takes no language input, so it is locked to automatic.
+    acceptedLanguageIds: ['auto'],
+    lockNote:
+      'Parakeet v3 GGUF detects the language itself, so the language stays on Auto-detect.',
+  },
 ]
 
 const BY_VARIANT = new Map(SPEECH_MODELS.map((m) => [m.variant, m]))

@@ -97,7 +97,10 @@ final class KeyboardParakeet {
     @discardableResult
     func warmUp() -> Bool {
         discardsLoadInFlight = false
-        if isLoaded || isLoading { return true }
+        if isLoaded || isLoading {
+            AppGroupLog.write("[ParakeetFA] keyboard load skipped: already \(isLoaded ? "loaded" : "loading") \(Self.memory())")
+            return true
+        }
         if let reason = loadBlockedReason() {
             AppGroupLog.write("[Keyboard] Parakeet not loaded: \(reason)")
             return false
@@ -132,6 +135,10 @@ final class KeyboardParakeet {
                 self.manager = manager
                 let kind = seconds >= Self.compilingLoad ? "cold" : "warm"
                 AppGroupLog.write("[Keyboard] Parakeet loaded in \(String(format: "%.1f", seconds)) s (\(kind)) \(after)")
+                AppGroupLog.write(String(
+                    format: "[ParakeetFA] keyboard load %.2f s (%@, first in this process) %@",
+                    seconds, seconds >= Self.compilingLoad ? "Neural Engine compile" : "compiled copy reused",
+                    after.description))
                 return manager
             } catch {
                 guard let self else { return nil }
@@ -152,6 +159,8 @@ final class KeyboardParakeet {
 
     /// Transcribes the WAV at `url` the way the Host's `ParakeetEngine` does.
     func transcribe(_ url: URL, audioSeconds: Double) async throws -> String {
+        let requested = Date()
+        let wasLoaded = isLoaded
         guard let manager = await loadedManager() else {
             throw NSError(
                 domain: "KeyboardParakeet", code: 1,
@@ -175,9 +184,16 @@ final class KeyboardParakeet {
         let layers = await manager.decoderLayerCount
         var state = TdtDecoderState.make(decoderLayers: layers)
         let result = try await manager.transcribe(url, decoderState: &state)
+        let seconds = Date().timeIntervalSince(started)
         AppGroupLog.write(String(
             format: "[Keyboard] Parakeet transcribed %.1f s of audio in %.2f s, footprint before %.1f MB, after %@",
-            audioSeconds, Date().timeIntervalSince(started), Self.mb(before.footprint), Self.memory().description
+            audioSeconds, seconds, Self.mb(before.footprint), Self.memory().description
+        ))
+        AppGroupLog.write(String(
+            format: "[ParakeetFA] keyboard transcribe %.1f s audio in %.2f s (RTF %.3f), model %@, %d chars %@",
+            audioSeconds, seconds, audioSeconds > 0 ? seconds / audioSeconds : 0,
+            wasLoaded ? "already loaded" : String(format: "waited %.2f s for load", started.timeIntervalSince(requested)),
+            result.text.count, Self.memory().description
         ))
         return result.text
     }

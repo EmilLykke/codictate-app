@@ -61,6 +61,18 @@ fi
 git -C "$SRC_DIR" submodule update --init --depth 1 third_party/ggml
 log "ggml at $(git -C "$SRC_DIR/third_party/ggml" rev-parse HEAD)"
 
+# Our patch: map the GGUF instead of reading it into the heap, and on Metal use
+# the mapping as the weight buffer with no copy. Without it a 0.6B Parakeet load
+# peaks at twice the model in memory, which trips the Dictation AU's memory
+# pressure (1.3 GB of 1.6 GB). Applied idempotently on a reused work dir.
+PATCH="$(cd "$(dirname "$0")/.." && pwd)/third-party/parakeet.cpp/0001-mmap-weights-zero-copy-metal.patch"
+if git -C "$SRC_DIR" apply --reverse --check "$PATCH" 2>/dev/null; then
+  log "mmap patch already applied"
+else
+  git -C "$SRC_DIR" apply "$PATCH"
+  log "applied mmap patch"
+fi
+
 # -- per-slice static build ---------------------------------------------------
 
 # Configures and builds libparakeet.a plus the ggml static libraries for one

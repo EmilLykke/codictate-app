@@ -30,7 +30,13 @@ export type StateChangeEvent = {
 export type TranscriptEvent = { transcript: string };
 export type ErrorEvent = { message: string };
 
-export type ModelVariant = "parakeet" | "base" | "base_en" | "hviske" | "ekko";
+export type ModelVariant =
+  | "parakeet"
+  | "base"
+  | "base_en"
+  | "hviske"
+  | "ekko"
+  | "parakeet_cpp";
 export type ModelProgressEvent = { variant: ModelVariant; progress: number };
 export type ModelDownloadEndedEvent = { variant: ModelVariant };
 export type PreferredModelChangeEvent = { variant: string };
@@ -238,6 +244,7 @@ const KNOWN_VARIANTS: ModelVariant[] = [
   "base_en",
   "hviske",
   "ekko",
+  "parakeet_cpp",
 ];
 
 export async function getPreferredModel(): Promise<ModelVariant> {

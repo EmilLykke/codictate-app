@@ -349,17 +349,32 @@ final class ParakeetEngine: TranscriptionEngine {
     /// `languageId` is ignored: Parakeet TDT v3 takes no language input, which is
     /// why its Language Lock pins it to automatic instead of to a code list.
     func transcribe(wavPath: String, languageId: String) async throws -> String {
+        let started = Date()
+        let wasLoaded = isLoaded
         let asr = try await loadIfNeeded()
+        let loadWait = Date().timeIntervalSince(started)
 
         let layers = await asr.decoderLayerCount
         var state = TdtDecoderState.make(decoderLayers: layers)
 
         let url = URL(fileURLWithPath: wavPath)
+        let decodeStarted = Date()
         let result = try await asr.transcribe(url, decoderState: &state)
+        let decodeSeconds = Date().timeIntervalSince(decodeStarted)
+        let audioSeconds = SpeechTimingLog.audioSeconds(wavPath: wavPath)
+        SpeechTimingLog.write(String(
+            format: "[ParakeetFA] host transcribe %.1f s audio in %.2f s (RTF %.3f), model %@, %d chars %@",
+            audioSeconds, decodeSeconds, audioSeconds > 0 ? decodeSeconds / audioSeconds : 0,
+            wasLoaded ? "already loaded" : String(format: "waited %.2f s for load", loadWait),
+            result.text.count, SpeechTimingLog.memory()))
         return result.text
     }
 
     func warmUp() async throws {
+        let wasLoaded = isLoaded
+        if wasLoaded {
+            SpeechTimingLog.write("[ParakeetFA] host load skipped: already loaded \(SpeechTimingLog.memory())")
+        }
         _ = try await loadIfNeeded()
     }
 
@@ -375,6 +390,13 @@ final class ParakeetEngine: TranscriptionEngine {
     }
 
     // MARK: - Private
+
+    /// For the timing lines. Synchronous so the lock is never held across a suspension point.
+    private var isLoaded: Bool {
+        loadLock.lock()
+        defer { loadLock.unlock() }
+        return asrManager != nil
+    }
 
     private enum LoadState {
         case loaded(AsrManager)
@@ -422,9 +444,13 @@ final class ParakeetEngine: TranscriptionEngine {
     }
 
     private static func loadManager() async throws -> AsrManager {
+        let started = Date()
         if let models = ParakeetModelManager.shared.loadedModels {
             let manager = AsrManager(config: .default)
             try await manager.loadModels(models)
+            SpeechTimingLog.write(String(
+                format: "[ParakeetFA] host load %.2f s (models already in memory) %@",
+                Date().timeIntervalSince(started), SpeechTimingLog.memory()))
             return manager
         }
 
@@ -438,6 +464,10 @@ final class ParakeetEngine: TranscriptionEngine {
         }
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
+        // Includes Core ML's Neural Engine compile, the slow part this compares.
+        SpeechTimingLog.write(String(
+            format: "[ParakeetFA] host load %.2f s (cold, models read from disk) %@",
+            Date().timeIntervalSince(started), SpeechTimingLog.memory()))
         return manager
     }
 }

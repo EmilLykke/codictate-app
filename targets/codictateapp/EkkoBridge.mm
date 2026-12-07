@@ -18,17 +18,30 @@ static const int kEkkoDefaultDecoder = 0;
 
 /// What desktop's ekko adds to the environment (EKKO_ENV in ekko-engine.ts): the attention
 /// context the gate (#78) measured.  parakeet.cpp's encoder reads it with getenv on every
-/// forward pass, so it is set once, before the first load.  PARAKEET_DEVICE is left to
-/// parakeet.cpp (first GPU, i.e. Metal), as desktop leaves it, except under the simulator,
-/// where ggml's Metal backend is unreliable (CohereBridge forces CPU there too).
-static void EkkoSetEnvironmentOnce(void) {
+/// forward pass, so it is set before every load and transcription, to the bridge's
+/// `attentionContext` (ekko's 128, or unset for the Parakeet TDT v3 GGUF experiment), with
+/// `EkkoProcessLock` held so two bridges never run with each other's value.  PARAKEET_DEVICE
+/// is left to parakeet.cpp (first GPU, i.e. Metal), as desktop leaves it, except under the
+/// simulator, where ggml's Metal backend is unreliable (CohereBridge forces CPU there too).
+static void EkkoSetEnvironment(NSString *attentionContext) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        setenv("PARAKEET_ATT_CONTEXT", "128", 1);
 #if TARGET_OS_SIMULATOR
         setenv("PARAKEET_DEVICE", "cpu", 1);
 #endif
     });
+    if (attentionContext) {
+        setenv("PARAKEET_ATT_CONTEXT", attentionContext.UTF8String, 1);
+    } else {
+        unsetenv("PARAKEET_ATT_CONTEXT");
+    }
+}
+
+/// Held around every parakeet.cpp load and transcription in the process, by every bridge,
+/// because the environment they read is process-wide.  Taken after a bridge's own `_lock`.
+static std::mutex &EkkoProcessLock(void) {
+    static std::mutex lock;
+    return lock;
 }
 
 static NSError *EkkoError(NSInteger code, NSString *message) {
@@ -57,6 +70,7 @@ static NSString *EkkoString(const char *text, NSString *fallback) {
     if (self) {
         _ctx = nullptr;
         self.usesGPU = YES;
+        self.attentionContext = @"128";
     }
     return self;
 }
@@ -77,7 +91,8 @@ static NSString *EkkoString(const char *text, NSString *fallback) {
     if (_ctx && [_loadedModelPath isEqualToString:path] && _loadedWithGPU == wantGPU) return YES;
     [self unloadLocked];
 
-    EkkoSetEnvironmentOnce();
+    std::lock_guard<std::mutex> processGuard(EkkoProcessLock());
+    EkkoSetEnvironment(self.attentionContext);
     if (!wantGPU) {
         // parakeet.cpp reads it each time it builds a backend, i.e. on this load.  Process-wide
         // and never undone: only the Dictation AU clears `usesGPU`, and only for good.
@@ -110,6 +125,8 @@ static NSString *EkkoString(const char *text, NSString *fallback) {
         if (error) *error = EkkoError(2, @"The ekko speech model is not loaded.");
         return nil;
     }
+    std::lock_guard<std::mutex> processGuard(EkkoProcessLock());
+    EkkoSetEnvironment(self.attentionContext);
     char *raw = parakeet_capi_transcribe_pcm(_ctx, samples, (int)count, (int)sampleRate,
                                              kEkkoDefaultDecoder);
     if (!raw) {

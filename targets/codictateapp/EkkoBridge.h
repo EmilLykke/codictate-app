@@ -23,6 +23,12 @@ NS_SWIFT_SENDABLE
 /// Metal fault.
 @property (atomic) BOOL usesGPU;
 
+/// `PARAKEET_ATT_CONTEXT` for this bridge's loads and transcriptions: @"128" (the default,
+/// ekko's, as desktop runs it) or nil for the model's own attention (the Parakeet TDT v3 GGUF
+/// experiment). The variable is process-wide, so each bridge sets or clears it before every
+/// load and transcription under one process-wide lock.
+@property (atomic, copy, nullable) NSString *attentionContext;
+
 /// Loads the GGUF at `path` and holds it.  A no-op when that file is already loaded; a
 /// different file replaces the loaded one.  The error carries `parakeet_capi_load_error`.
 - (BOOL)loadModelAtPath:(NSString *)path error:(NSError **)error;

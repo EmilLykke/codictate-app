@@ -61,7 +61,7 @@ final class ModelManager {
         switch variant {
         case .parakeet:
             return ParakeetModelManager.shared.modelDirectory.path
-        case .base, .baseEn, .hviske, .ekko:
+        case .base, .baseEn, .hviske, .ekko, .parakeetCpp:
             return SpeechModelCatalog.weightsPath(for: variant)
         }
     }
@@ -73,7 +73,7 @@ final class ModelManager {
         switch variant {
         case .parakeet:
             return ParakeetModelManager.shared.isReady
-        case .base, .baseEn, .hviske, .ekko:
+        case .base, .baseEn, .hviske, .ekko, .parakeetCpp:
             return SpeechModelCatalog.filesAreInstalled(for: variant)
         }
     }
@@ -699,6 +699,11 @@ extension SpeechModelCatalog.Variant {
             // The Mirror commit, never `main`: desktop's `EKKO_V1_TINY_MIRROR_REVISION`.
             return URL(string:
                 "https://huggingface.co/emillykkegrann/ekko-v1-tiny-GGUF/resolve/d60b91ae714fdccf4ecd7a9f22a06b349c87ffc1/ekko-v1-tiny-q5_0.gguf"
+            )!
+        case .parakeetCpp:
+            // mudler's parakeet.cpp conversion of nvidia/parakeet-tdt-0.6b-v3, at a pinned commit.
+            return URL(string:
+                "https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-q4_k.gguf"
             )!
         }
     }

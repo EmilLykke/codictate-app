@@ -24,6 +24,8 @@ final class DictationAUSpeech: @unchecked Sendable {
     private let whisper = WhisperEngine(modelPath: DictationAUSpeech.installedModelPath)
     private let cohere = CohereEngine(modelPath: DictationAUSpeech.installedModelPath)
     private let ekko = EkkoEngine(modelPath: DictationAUSpeech.installedModelPath)
+    /// The Parakeet TDT v3 GGUF experiment, on its own instance of ekko's engine.
+    private let parakeetCpp = EkkoEngine(variant: .parakeetCpp, modelPath: DictationAUSpeech.installedModelPath)
 
     private let chainLock = NSLock()
     /// The last job on the chain. Guarded by `chainLock`.
@@ -106,6 +108,7 @@ final class DictationAUSpeech: @unchecked Sendable {
         case .whisper: return whisper
         case .cohere: return cohere
         case .ekko: return ekko
+        case .parakeetCpp: return parakeetCpp
         }
     }
 
@@ -115,6 +118,7 @@ final class DictationAUSpeech: @unchecked Sendable {
         case .whisper: whisper.unload()
         case .cohere: cohere.unload()
         case .ekko: ekko.unload()
+        case .parakeetCpp: parakeetCpp.unload()
         }
     }
 
@@ -186,6 +190,7 @@ final class DictationAUSpeech: @unchecked Sendable {
             whisper.allowsGPU = false
             cohere.allowsGPU = false
             ekko.allowsGPU = false
+            parakeetCpp.allowsGPU = false
             return try await operation()
         }
     }

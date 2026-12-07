@@ -19,6 +19,10 @@ enum SpeechModelCatalog {
         case baseEn = "base_en"
         case hviske = "hviske"
         case ekko = "ekko"
+        /// Experiment: NVIDIA Parakeet TDT 0.6B v3 as a q4_k GGUF on parakeet.cpp (the ekko
+        /// path, `EkkoEngine`), to compare its load time, speed and memory on a device with
+        /// FluidAudio's Neural Engine `parakeet`. Multilingual, automatic language, punctuated.
+        case parakeetCpp = "parakeet_cpp"
 
         /// The Transcription Language id meaning "let the Speech Model decide".
         static let automaticLanguageId = "auto"
@@ -35,6 +39,9 @@ enum SpeechModelCatalog {
             case cohere
             /// parakeet.cpp, the only runtime that reads ekko GGUF weights.
             case ekko
+            /// parakeet.cpp running Parakeet TDT v3's GGUF (the experiment). Its own engine,
+            /// not `.ekko`: no Punctuation Restoration, and its own loaded model.
+            case parakeetCpp
         }
 
         var engine: Engine {
@@ -43,6 +50,7 @@ enum SpeechModelCatalog {
             case .base, .baseEn: return .whisper
             case .hviske: return .cohere
             case .ekko: return .ekko
+            case .parakeetCpp: return .parakeetCpp
             }
         }
 
@@ -53,6 +61,7 @@ enum SpeechModelCatalog {
             case .baseEn: return "Base.en (Q5_1)"
             case .hviske: return "Hviske V5 Tiny Q5"
             case .ekko: return "Ekko V1 Tiny Q5"
+            case .parakeetCpp: return "Parakeet v3 GGUF (test)"
             }
         }
 
@@ -65,6 +74,7 @@ enum SpeechModelCatalog {
             case .baseEn: return "Whisper base.en"
             case .hviske: return "hviske"
             case .ekko: return "ekko"
+            case .parakeetCpp: return "Parakeet GGUF"
             }
         }
 
@@ -74,7 +84,7 @@ enum SpeechModelCatalog {
         /// is why the lock is declared data rather than a runtime guess.
         var supportedLanguages: [String]? {
             switch self {
-            case .parakeet: return nil
+            case .parakeet, .parakeetCpp: return nil
             case .base: return nil
             case .baseEn: return ["en"]
             case .hviske, .ekko: return ["da"]
@@ -85,7 +95,7 @@ enum SpeechModelCatalog {
         /// than to a list of codes.
         var locksLanguageToAutomatic: Bool {
             switch self {
-            case .parakeet: return true
+            case .parakeet, .parakeetCpp: return true
             case .base, .baseEn, .hviske, .ekko: return false
             }
         }
@@ -101,7 +111,7 @@ enum SpeechModelCatalog {
         /// Human-readable form of the Language Lock, for the Dictation Readiness message.
         var languageLockLabel: String {
             switch self {
-            case .parakeet: return "automatic language detection"
+            case .parakeet, .parakeetCpp: return "automatic language detection"
             case .base: return "every language"
             case .baseEn: return "English"
             case .hviske, .ekko: return "Danish"
@@ -139,6 +149,7 @@ enum SpeechModelCatalog {
             case .baseEn: return "ggml-base.en-q5_1.bin"
             case .hviske: return "hviske-v5-tiny-q5_0.gguf"
             case .ekko: return "ekko-v1-tiny-q5_0.gguf"
+            case .parakeetCpp: return "parakeet-tdt-0.6b-v3-q4_k.gguf"
             }
         }
 
@@ -153,6 +164,11 @@ enum SpeechModelCatalog {
                     bytes: 134_710_976,
                     sha256: "f5380485d80d552ae46313185126d7ade54b2e7360cb0d15b91f1ab26ced7791"
                 )
+            case .parakeetCpp:
+                return PinnedFile(
+                    bytes: 675_200_864,
+                    sha256: "993d73feb4206dadda865ab25bd64b50c48dc4d013c3bf6126a721f28b1d5ee8"
+                )
             }
         }
 
@@ -162,15 +178,15 @@ enum SpeechModelCatalog {
             case .parakeet: return 0
             case .base, .baseEn: return 50 * 1024 * 1024
             case .hviske: return 150 * 1024 * 1024
-            case .ekko: return pinnedFile?.bytes ?? 0
+            case .ekko, .parakeetCpp: return pinnedFile?.bytes ?? 0
             }
         }
 
         /// Every Speech Model whose weights are a single file in the App Group container.
         /// ekko's weights are, though it also needs the Punctuation Model to count as ready.
-        static let fileBacked: [Variant] = [.base, .baseEn, .hviske, .ekko]
+        static let fileBacked: [Variant] = [.base, .baseEn, .hviske, .ekko, .parakeetCpp]
 
-        static let all: [Variant] = [.parakeet, .base, .baseEn, .hviske, .ekko]
+        static let all: [Variant] = [.parakeet, .base, .baseEn, .hviske, .ekko, .parakeetCpp]
     }
 
     /// A downloaded file's pinned size and sha256.
@@ -246,7 +262,7 @@ enum SpeechModelCatalog {
         switch variant {
         case .parakeet:
             return false
-        case .base, .baseEn, .hviske:
+        case .base, .baseEn, .hviske, .parakeetCpp:
             return weightsArePresent(variant)
         case .ekko:
             return weightsArePresent(variant) && punctuationModelIsInstalled
