@@ -1,10 +1,10 @@
 /// <reference types="node" />
 
 /**
- * Fetch the pinned parakeet.xcframework (ekko's ASR runtime) into
- * `vendors/parakeet/`.
+ * Fetch the pinned parakeet.xcframework (the runtime of ekko, Parakeet V3 and
+ * Fluid Speech Pro) into `vendors/parakeet/`.
  *
- * The zip is our own build of parakeet.cpp (scripts/build-parakeet-xcframework.sh),
+ * The zip is our own patched build of parakeet.cpp (scripts/build-parakeet-xcframework.sh),
  * published on a vendor-scoped prerelease of this repo and verified against the
  * sha256 pinned in `vendor-manifest.ts`. Run before `expo prebuild` (the
  * prebuild scripts chain it) and by EAS via `eas-build-post-install`;

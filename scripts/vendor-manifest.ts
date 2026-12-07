@@ -6,8 +6,7 @@
 // cannot drift apart.
 //
 // crispasr is a prebuilt release asset verified by sha256; nothing is built
-// from source. See docs/adr/0001-crispasr-as-the-ios-asr-harness.md for why,
-// and for why FluidAudio keeps Parakeet.
+// from source. See docs/adr/0001-crispasr-as-the-ios-asr-harness.md for why.
 
 /**
  * CrispASR, the iOS ASR Harness. Same tag the desktop app pins, so a Danish bug
@@ -90,18 +89,24 @@ export const LLAMA_VENDOR_DIR = "vendors/llama";
 export const LLAMA_VENDOR_XCFRAMEWORK = `${LLAMA_VENDOR_DIR}/${LLAMA_XCFRAMEWORK_NAME}`;
 export const LLAMA_VENDOR_VERSION_STAMP = `${LLAMA_VENDOR_DIR}/.version`;
 
-// parakeet.cpp runs the Danish ekko Speech Model. Upstream publishes no iOS
-// artifact, so scripts/build-parakeet-xcframework.sh builds a dynamic
-// xcframework from the pinned tag and the zip lives on a vendor-scoped
-// prerelease of this repo. ggml is linked in privately: the framework exports
-// only `parakeet_capi_*`, so it cannot bind to crispasr's or llama's ggml.
-// To bump: change the tag and commit in the build script, run it, upload the
-// zip to a new `vendor-parakeet.cpp-<tag>` prerelease, then update these pins.
+// parakeet.cpp runs the Speech Models ekko, Parakeet V3 and Fluid Speech Pro.
+// Upstream publishes no iOS artifact, so scripts/build-parakeet-xcframework.sh
+// builds a dynamic xcframework from the pinned tag, with our mmap patch
+// (third-party/parakeet.cpp/0001-mmap-weights-zero-copy-metal.patch, see
+// docs/adr/0004-parakeet-runs-on-parakeet-cpp.md) applied, and the zip lives on
+// a vendor-scoped prerelease of this repo. ggml is linked in privately: the
+// framework exports only `parakeet_capi_*`, so it cannot bind to crispasr's or
+// llama's ggml.
+// To bump: change the tag and commit in the build script (or the patch), run
+// it, upload the zip to a new `vendor-parakeet.cpp-<tag>[-<suffix>]`
+// prerelease, then update these pins. The release tag carries a suffix when
+// the same upstream tag is rebuilt with a different patch.
 export const PARAKEET_VERSION = "v0.6.1";
-export const PARAKEET_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/vendor-parakeet.cpp-${PARAKEET_VERSION}`;
+export const PARAKEET_RELEASE_TAG = `vendor-parakeet.cpp-${PARAKEET_VERSION}-mmap`;
+export const PARAKEET_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${PARAKEET_RELEASE_TAG}`;
 export const PARAKEET_XCFRAMEWORK_ARCHIVE: VendorArchive = {
   asset: `parakeet-${PARAKEET_VERSION}-ios-xcframework.zip`,
-  sha256: "b49d3f323a7b5a81e3fc1718766486093c78c60635bbcba6c7969cf3789d30f9",
+  sha256: "989e2e26783d23092304a9064d1530faaf6ac546b44cca655bb57e9b526a058e",
 };
 export const PARAKEET_XCFRAMEWORK_NAME = "parakeet.xcframework";
 export const PARAKEET_IOS_SLICES = [
