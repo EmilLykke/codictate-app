@@ -33,6 +33,18 @@ quantized copy, not the original. Its LICENSE and NOTICE are distributed in
 third-party/fluid-speech-pro and its NOTICE is shown in the app under
 Settings > Licenses.
 
+The optional Speech Model Cohere Transcribe 2 Nano is Cohere Labs' Transcribe 2
+Nano (https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano), Copyright
+Cohere Labs, Apache License 2.0. Codictate downloads the CrispASR project's q4_k
+GGUF conversion unchanged from
+https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF at revision
+9a191d6b52e9f34aeb69411cb801c0ec4931f857; it is a converted and quantized copy,
+not the original weights. Upstream publishes no NOTICE file.
+
+Whisper, hviske and Cohere Transcribe run on CrispASR v0.8.57
+(https://github.com/CrispStrobe/CrispASR), Copyright (c) CrispStrobe, under the
+MIT License.
+
 Parakeet V3, Fluid Speech Pro and ekko run on parakeet.cpp v0.6.1, Copyright (c)
 2026 the parakeet.cpp authors, under the MIT License, with its own copy of
 ggml, Copyright (c) 2023-2026 The ggml authors, MIT License. Codictate builds

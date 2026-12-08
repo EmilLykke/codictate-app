@@ -36,7 +36,8 @@ export type ModelVariant =
   | "base_en"
   | "hviske"
   | "ekko"
-  | "fluid_speech_pro";
+  | "fluid_speech_pro"
+  | "cohere_transcribe_2_nano";
 export type ModelProgressEvent = { variant: ModelVariant; progress: number };
 export type ModelDownloadEndedEvent = { variant: ModelVariant };
 export type PreferredModelChangeEvent = { variant: string };
@@ -242,6 +243,7 @@ const KNOWN_VARIANTS: ModelVariant[] = [
   "hviske",
   "ekko",
   "fluid_speech_pro",
+  "cohere_transcribe_2_nano",
 ];
 
 export async function getPreferredModel(): Promise<ModelVariant> {

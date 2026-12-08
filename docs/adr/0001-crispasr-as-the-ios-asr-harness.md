@@ -27,7 +27,9 @@ parakeet.cpp on Metal won, and FluidAudio was removed.)
   `build-xcframework.sh`, and a source build could strip unused backends and link
   statically. Rejected for now: it adds a CMake + Xcode toolchain step to the build and
   lets the iOS and desktop apps drift onto different crispasr commits. Both apps pin the
-  same `v0.8.29`, so a Danish bug reproduces identically on either.
+  same tag, so a Danish bug reproduces identically on either. (That tag was `v0.8.29`; both
+  moved to `v0.8.57` together for Cohere Transcribe's `cohere_v2` backend, codictate's
+  ADR-0014.)
 - **Auto-route to hviske whenever the Transcription Language is Danish.** Rejected. It
   makes a 181 MB download a hidden precondition of a language setting, and it is a
   runtime fallback, which desktop rejected in its own ADR-0005. hviske is a Speech Model
@@ -77,5 +79,6 @@ parakeet.cpp on Metal won, and FluidAudio was removed.)
   non-commercial for as long as it offers Danish. The repo has no StoreKit, RevenueCat or
   IAP today, and the weights are downloaded rather than bundled, so the shipped binary
   carries no NC content.
-- **Retiring crispasr would take Danish with it**, and now Whisper as well. Danish support
+- **Retiring crispasr would take Danish with it**, and now Whisper and Cohere Transcribe as
+  well. Danish support
   is downstream of this Harness decision, not independent of it.

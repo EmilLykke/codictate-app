@@ -8,8 +8,8 @@
  * the result; it never downloads anything itself, so a build machine with no
  * network fails here with one clear message instead of half-configuring Xcode.
  *
- * The release asset is ~500 MB of seven platform slices plus a dSYM each. Only
- * the two iOS slices are extracted, so `vendors/` ends up around 50 MB. The
+ * The release asset is ~690 MB of seven platform slices plus a dSYM each. Only
+ * the two iOS slices are extracted, so `vendors/` ends up around 60 MB. The
  * archive itself is verified against the sha256 pinned in `vendor-manifest.ts`
  * and deleted afterwards.
  */
@@ -22,8 +22,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import {
-  CRISPASR_COHERE_HEADER,
-  CRISPASR_COHERE_HEADER_URL,
   CRISPASR_IOS_SLICES,
   CRISPASR_RELEASE_BASE,
   CRISPASR_VENDOR_DIR,
@@ -32,7 +30,9 @@ import {
   CRISPASR_VENDOR_XCFRAMEWORK,
   CRISPASR_VERSION,
   CRISPASR_XCFRAMEWORK_ARCHIVE,
+  CRISPASR_SOURCE_HEADERS,
   CRISPASR_XCFRAMEWORK_NAME,
+  crispasrSourceHeaderUrl,
 } from "./vendor-manifest";
 
 const LOG = "[fetch-crispasr]";
@@ -41,7 +41,6 @@ const PROJECT_ROOT = path.resolve(__dirname, "..");
 const VENDOR_DIR = path.join(PROJECT_ROOT, CRISPASR_VENDOR_DIR);
 const XCFRAMEWORK_DIR = path.join(PROJECT_ROOT, CRISPASR_VENDOR_XCFRAMEWORK);
 const INCLUDE_DIR = path.join(PROJECT_ROOT, CRISPASR_VENDOR_INCLUDE_DIR);
-const HEADER_PATH = path.join(INCLUDE_DIR, CRISPASR_COHERE_HEADER);
 const STAMP_PATH = path.join(PROJECT_ROOT, CRISPASR_VENDOR_VERSION_STAMP);
 
 const ARCHIVE_URL = `${CRISPASR_RELEASE_BASE}/${CRISPASR_XCFRAMEWORK_ARCHIVE.asset}`;
@@ -53,7 +52,10 @@ function isUpToDate(): boolean {
     return false;
   }
   if (!fs.existsSync(path.join(XCFRAMEWORK_DIR, "Info.plist"))) return false;
-  if (!fs.existsSync(HEADER_PATH)) return false;
+  const headersPresent = CRISPASR_SOURCE_HEADERS.every((header) =>
+    fs.existsSync(path.join(INCLUDE_DIR, header.name)),
+  );
+  if (!headersPresent) return false;
   return CRISPASR_IOS_SLICES.every((slice) =>
     fs.existsSync(path.join(XCFRAMEWORK_DIR, slice, "crispasr.framework")),
   );
@@ -221,23 +223,29 @@ function pruneInfoPlist(): void {
   );
 }
 
-/** `cohere.h` is not in the framework's Headers/, so it comes from the tag. */
-async function fetchCohereHeader(): Promise<void> {
-  console.log(`${LOG} downloading ${CRISPASR_COHERE_HEADER_URL}`);
-  const response = await fetch(CRISPASR_COHERE_HEADER_URL);
-  if (!response.ok) {
-    throw new Error(
-      `${LOG} ${CRISPASR_COHERE_HEADER} download failed: HTTP ${response.status}`,
-    );
-  }
-  const source = await response.text();
-  if (!source.includes("cohere_transcribe")) {
-    throw new Error(
-      `${LOG} ${CRISPASR_COHERE_HEADER} does not declare cohere_transcribe; refusing to write it`,
-    );
-  }
+/**
+ * `cohere.h` and `cohere_v2.h` are not in the framework's Headers/, so they
+ * come from the tag.
+ */
+async function fetchSourceHeaders(): Promise<void> {
   fs.mkdirSync(INCLUDE_DIR, { recursive: true });
-  fs.writeFileSync(HEADER_PATH, source, "utf8");
+  for (const header of CRISPASR_SOURCE_HEADERS) {
+    const url = crispasrSourceHeaderUrl(header.name);
+    console.log(`${LOG} downloading ${url}`);
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(
+        `${LOG} ${header.name} download failed: HTTP ${response.status}`,
+      );
+    }
+    const source = await response.text();
+    if (!source.includes(header.declares)) {
+      throw new Error(
+        `${LOG} ${header.name} does not declare ${header.declares}; refusing to write it`,
+      );
+    }
+    fs.writeFileSync(path.join(INCLUDE_DIR, header.name), source, "utf8");
+  }
 }
 
 async function main(): Promise<void> {
@@ -258,7 +266,7 @@ async function main(): Promise<void> {
     await downloadAndVerify(ARCHIVE_URL, zipPath);
     extractIosSlices(zipPath, path.join(tmpDir, "extract"));
     pruneInfoPlist();
-    await fetchCohereHeader();
+    await fetchSourceHeaders();
     fs.writeFileSync(STAMP_PATH, `${CRISPASR_VERSION}\n`, "utf8");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

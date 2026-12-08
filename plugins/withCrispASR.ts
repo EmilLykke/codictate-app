@@ -11,8 +11,9 @@
  *
  * During prebuild this plugin:
  *  1. Copies vendors/crispasr/crispasr.xcframework into ios/vendor/.
- *  2. Copies vendors/crispasr/include/cohere.h next to the other main-app
- *     sources in ios/<ProjectName>/, so `#import "cohere.h"` resolves.
+ *  2. Copies vendors/crispasr/include/cohere.h and cohere_v2.h next to the
+ *     other main-app sources in ios/<ProjectName>/, so `#import "cohere.h"`
+ *     and `#import "cohere_v2.h"` resolve.
  *  3. Links and embeds the xcframework in the *main app target only*, with
  *     Code Sign On Copy, because it is a dynamic framework.
  *  4. Appends the framework/header search paths to the main app target.
@@ -43,8 +44,8 @@ import * as fs from "fs";
 import { execFileSync } from "child_process";
 
 import {
-  CRISPASR_COHERE_HEADER,
   CRISPASR_IOS_SLICES,
+  CRISPASR_SOURCE_HEADERS,
   CRISPASR_VENDOR_INCLUDE_DIR,
   CRISPASR_VENDOR_XCFRAMEWORK,
   CRISPASR_VERSION,
@@ -76,12 +77,10 @@ const IOS_VERSION_STAMP = `${IOS_VENDOR_DIR}/.crispasr-version`;
  */
 function ensureVendoredCrispASR(projectRoot: string): void {
   const xcframework = path.join(projectRoot, CRISPASR_VENDOR_XCFRAMEWORK);
-  const header = path.join(
-    projectRoot,
-    CRISPASR_VENDOR_INCLUDE_DIR,
-    CRISPASR_COHERE_HEADER,
+  const headers = CRISPASR_SOURCE_HEADERS.map((header) =>
+    path.join(projectRoot, CRISPASR_VENDOR_INCLUDE_DIR, header.name),
   );
-  if (fs.existsSync(xcframework) && fs.existsSync(header)) return;
+  if ([xcframework, ...headers].every((p) => fs.existsSync(p))) return;
 
   console.log(
     `[withCrispASR] ${CRISPASR_VENDOR_XCFRAMEWORK} missing, running fetch-crispasr`,
@@ -99,7 +98,9 @@ function ensureVendoredCrispASR(projectRoot: string): void {
     );
   }
 
-  const stillMissing = [xcframework, header].filter((p) => !fs.existsSync(p));
+  const stillMissing = [xcframework, ...headers].filter(
+    (p) => !fs.existsSync(p),
+  );
   if (stillMissing.length > 0) {
     throw new Error(
       `[withCrispASR] fetch-crispasr reported success but these are still absent:\n` +
@@ -289,11 +290,6 @@ const withCrispASR: ConfigPlugin = (config) => {
         c.modRequest.projectRoot,
         CRISPASR_VENDOR_XCFRAMEWORK,
       );
-      const headerSrc = path.join(
-        c.modRequest.projectRoot,
-        CRISPASR_VENDOR_INCLUDE_DIR,
-        CRISPASR_COHERE_HEADER,
-      );
 
       const vendorDest = path.join(
         c.modRequest.platformProjectRoot,
@@ -321,7 +317,7 @@ const withCrispASR: ConfigPlugin = (config) => {
         );
       }
 
-      // cohere.h lands beside the main app's other sources rather than being
+      // cohere.h and cohere_v2.h land beside the main app's other sources rather than being
       // referenced out of vendors/, so the Xcode project stays self-contained.
       // Headers need no build phase entry, only a search path (step 2).
       const iosProjectName = c.modRequest.projectName ?? "Codictate";
@@ -330,13 +326,19 @@ const withCrispASR: ConfigPlugin = (config) => {
         iosProjectName,
       );
       fs.mkdirSync(hostDestDir, { recursive: true });
-      fs.copyFileSync(
-        headerSrc,
-        path.join(hostDestDir, CRISPASR_COHERE_HEADER),
-      );
-      console.log(
-        `[withCrispASR] Copied ${CRISPASR_COHERE_HEADER} to ios/${iosProjectName}/`,
-      );
+      for (const header of CRISPASR_SOURCE_HEADERS) {
+        fs.copyFileSync(
+          path.join(
+            c.modRequest.projectRoot,
+            CRISPASR_VENDOR_INCLUDE_DIR,
+            header.name,
+          ),
+          path.join(hostDestDir, header.name),
+        );
+        console.log(
+          `[withCrispASR] Copied ${header.name} to ios/${iosProjectName}/`,
+        );
+      }
 
       return c;
     },
@@ -374,9 +376,10 @@ const withCrispASR: ConfigPlugin = (config) => {
       `"$(SRCROOT)/${IOS_VENDOR_DIR}"`,
     ]);
 
-    // Both slices' Headers/ plus the app's own source folder for cohere.h.
+    // Both slices' Headers/ plus the app's own source folder for cohere.h and
+    // cohere_v2.h.
     // This is what makes the quoted `#import "crispasr.h"` in WhisperBridge.mm
-    // and `#import "cohere.h"` in CohereBridge.mm resolve.
+    // and `#import "cohere.h"` / `"cohere_v2.h"` in the Cohere bridges resolve.
     appendBuildSettingList(project, appTargetName, "HEADER_SEARCH_PATHS", [
       ...CRISPASR_IOS_SLICES.map(
         (slice) =>

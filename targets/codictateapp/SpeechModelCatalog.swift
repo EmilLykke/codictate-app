@@ -20,6 +20,9 @@ enum SpeechModelCatalog {
         /// Fluid Speech Pro: FluidVoice's fine-tune of Parakeet TDT 0.6B v3, a q4_k GGUF from
         /// its Mirror. Always named as FluidVoice's, never as NVIDIA's Parakeet.
         case fluidSpeechPro = "fluid_speech_pro"
+        /// Cohere Transcribe 2 Nano: Cohere Labs' smaller Transcribe 2 as a q4_k GGUF,
+        /// downloaded from crispasr's maintainer's upstream repo at a pinned commit (no Mirror).
+        case cohereTranscribe2Nano = "cohere_transcribe_2_nano"
 
         /// Stored ids an older build wrote that now mean another Speech Model:
         /// `parakeet_cpp`, the test build of Parakeet on parakeet.cpp, whose GGUF is
@@ -52,6 +55,9 @@ enum SpeechModelCatalog {
             /// parakeet.cpp running ekko, whose Raw Transcript then gets Punctuation
             /// Restoration. Its own engine: never called Parakeet, with its own loaded model.
             case ekko
+            /// Cohere Transcribe: crispasr's cohere_v2 backend running Cohere Labs' Transcribe
+            /// 2 weights. Not hviske's engine: different weights, backend and languages.
+            case cohereTranscribe
         }
 
         var engine: Engine {
@@ -60,6 +66,7 @@ enum SpeechModelCatalog {
             case .base, .baseEn: return .whisper
             case .hviske: return .cohere
             case .ekko: return .ekko
+            case .cohereTranscribe2Nano: return .cohereTranscribe
             }
         }
 
@@ -71,6 +78,7 @@ enum SpeechModelCatalog {
             case .hviske: return "Hviske V5 Tiny Q5"
             case .ekko: return "Ekko V1 Tiny Q5"
             case .fluidSpeechPro: return "Fluid Speech Pro"
+            case .cohereTranscribe2Nano: return "Cohere Transcribe 2 Nano"
             }
         }
 
@@ -84,6 +92,7 @@ enum SpeechModelCatalog {
             case .hviske: return "hviske"
             case .ekko: return "ekko"
             case .fluidSpeechPro: return "Fluid Pro"
+            case .cohereTranscribe2Nano: return "Cohere Nano"
             }
         }
 
@@ -94,6 +103,7 @@ enum SpeechModelCatalog {
             switch self {
             case .parakeet: return "NVIDIA \u{00B7} 25 languages"
             case .fluidSpeechPro: return "FluidVoice fine-tune"
+            case .cohereTranscribe2Nano: return "14 languages, no Danish"
             case .base, .baseEn, .hviske, .ekko: return nil
             }
         }
@@ -108,20 +118,28 @@ enum SpeechModelCatalog {
             case .base: return nil
             case .baseEn: return ["en"]
             case .hviske, .ekko: return ["da"]
+            case .cohereTranscribe2Nano: return Variant.cohereTranscribeLanguages
             }
         }
+
+        /// Cohere Transcribe's 14 languages as picker ids (both Mandarin rows are its `zh`).
+        /// No Danish, and no other Nordic language.
+        static let cohereTranscribeLanguages = [
+            "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh-cn", "zh-tw",
+        ]
 
         /// Parakeet V3 and Fluid Speech Pro take no language input at all, so they lock to
         /// automatic rather than to a list of codes.
         var locksLanguageToAutomatic: Bool {
             switch self {
             case .parakeet, .fluidSpeechPro: return true
-            case .base, .baseEn, .hviske, .ekko: return false
+            case .base, .baseEn, .hviske, .ekko, .cohereTranscribe2Nano: return false
             }
         }
 
         /// The single Transcription Language a locked Speech Model runs, or nil when it
-        /// accepts the full list. The UI shows this instead of an enabled picker.
+        /// accepts the full list or several languages. The UI shows this instead of an
+        /// enabled picker.
         var pinnedLanguageId: String? {
             if locksLanguageToAutomatic { return Variant.automaticLanguageId }
             guard let supported = supportedLanguages, supported.count == 1 else { return nil }
@@ -135,18 +153,22 @@ enum SpeechModelCatalog {
             case .base: return "every language"
             case .baseEn: return "English"
             case .hviske, .ekko: return "Danish"
+            case .cohereTranscribe2Nano:
+                return "Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese"
             }
         }
 
         /// Language Lock check. A Speech Model locked to a language list accepts exactly
         /// that list, plus the automatic id: `auto` is the absence of a choice, not a
-        /// conflicting one, and `resolvedLanguageId` turns it into the pinned language
-        /// before any engine sees it. Only an explicitly picked other language conflicts.
-        /// A Speech Model locked to automatic accepts only automatic.
+        /// conflicting one. `resolvedLanguageId` turns it into the pinned language of a
+        /// one-language lock before any engine sees it; a Speech Model locked to several
+        /// languages (Cohere Transcribe) detects among them, so it runs `auto` as is. Only
+        /// an explicitly picked other language conflicts. A Speech Model locked to
+        /// automatic accepts only automatic.
         func accepts(languageId: String) -> Bool {
-            if locksLanguageToAutomatic { return languageId == Variant.automaticLanguageId }
+            if languageId == Variant.automaticLanguageId { return true }
+            if locksLanguageToAutomatic { return false }
             guard let supported = supportedLanguages else { return true }
-            if languageId == Variant.automaticLanguageId, pinnedLanguageId != nil { return true }
             return supported.contains(languageId)
         }
 
@@ -172,6 +194,7 @@ enum SpeechModelCatalog {
             case .hviske: return "hviske-v5-tiny-q5_0.gguf"
             case .ekko: return "ekko-v1-tiny-q5_0.gguf"
             case .fluidSpeechPro: return "fluid-speech-pro-q4_k.gguf"
+            case .cohereTranscribe2Nano: return "cohere-transcribe-2-nano-q4_k.gguf"
             }
         }
 
@@ -196,6 +219,11 @@ enum SpeechModelCatalog {
                     bytes: 675_201_184,
                     sha256: "b903c2e271de38a7275561ec782bf653a846eb6f4b06c5f6aa437958c50d2fae"
                 )
+            case .cohereTranscribe2Nano:
+                return PinnedFile(
+                    bytes: 283_641_920,
+                    sha256: "8371a9b6f043166d2775094de78bf070f949959abb5739be247c5300b8deb3b6"
+                )
             }
         }
 
@@ -204,13 +232,15 @@ enum SpeechModelCatalog {
             switch self {
             case .base, .baseEn: return 50 * 1024 * 1024
             case .hviske: return 150 * 1024 * 1024
-            case .ekko, .parakeet, .fluidSpeechPro: return pinnedFile?.bytes ?? 0
+            case .ekko, .parakeet, .fluidSpeechPro, .cohereTranscribe2Nano: return pinnedFile?.bytes ?? 0
             }
         }
 
         /// Every Speech Model: each one's weights are a single file in the App Group
         /// container. ekko's are, though it also needs the Punctuation Model to count as ready.
-        static let all: [Variant] = [.parakeet, .fluidSpeechPro, .base, .baseEn, .hviske, .ekko]
+        static let all: [Variant] = [
+            .parakeet, .fluidSpeechPro, .cohereTranscribe2Nano, .base, .baseEn, .hviske, .ekko,
+        ]
     }
 
     /// A downloaded file's pinned size and sha256.
@@ -291,7 +321,7 @@ enum SpeechModelCatalog {
     /// always runs on it).
     static func filesAreInstalled(for variant: Variant) -> Bool {
         switch variant {
-        case .parakeet, .fluidSpeechPro, .base, .baseEn, .hviske:
+        case .parakeet, .fluidSpeechPro, .cohereTranscribe2Nano, .base, .baseEn, .hviske:
             return weightsArePresent(variant)
         case .ekko:
             return weightsArePresent(variant) && punctuationModelIsInstalled

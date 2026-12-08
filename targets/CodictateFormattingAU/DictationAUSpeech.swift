@@ -2,7 +2,8 @@ import AVFoundation
 import Foundation
 
 /// The Speech Models the Dictation AU runs for the keyboard's In-keyboard path: every one.
-/// These are the Host's own engines (`WhisperEngine`, `CohereEngine`, `ParakeetCppEngine` and
+/// These are the Host's own engines (`WhisperEngine`, `CohereEngine`, `CohereTranscribeEngine`,
+/// `ParakeetCppEngine` and
 /// `PunctuationRestorer`, the same files), so a keyboard turn is decoded exactly as a Host turn. They read the Host's files in
 /// the App Group and never download.
 ///
@@ -22,6 +23,7 @@ final class DictationAUSpeech: @unchecked Sendable {
     let punctuation: PunctuationRestorer?
     private let whisper = WhisperEngine(modelPath: DictationAUSpeech.installedModelPath)
     private let cohere = CohereEngine(modelPath: DictationAUSpeech.installedModelPath)
+    private let cohereTranscribe = CohereTranscribeEngine(modelPath: DictationAUSpeech.installedModelPath)
     private let ekko = ParakeetCppEngine(engine: .ekko, modelPath: DictationAUSpeech.installedModelPath)
     /// Parakeet V3 and Fluid Speech Pro.
     private let parakeet = ParakeetCppEngine(engine: .parakeet, modelPath: DictationAUSpeech.installedModelPath)
@@ -109,6 +111,7 @@ final class DictationAUSpeech: @unchecked Sendable {
             whisper.activeVariant = variant
             return whisper
         case .cohere: return cohere
+        case .cohereTranscribe: return cohereTranscribe
         case .ekko: return ekko.running(variant)
         }
     }
@@ -118,6 +121,7 @@ final class DictationAUSpeech: @unchecked Sendable {
         case .parakeet: parakeet.unload()
         case .whisper: whisper.unload()
         case .cohere: cohere.unload()
+        case .cohereTranscribe: cohereTranscribe.unload()
         case .ekko: ekko.unload()
         }
     }
@@ -184,6 +188,7 @@ final class DictationAUSpeech: @unchecked Sendable {
             gpuAllowed = false
             whisper.allowsGPU = false
             cohere.allowsGPU = false
+            cohereTranscribe.allowsGPU = false
             ekko.allowsGPU = false
             parakeet.allowsGPU = false
             return try await operation()

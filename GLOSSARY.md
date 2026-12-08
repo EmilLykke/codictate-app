@@ -86,8 +86,8 @@ Independent toggle via `AudioRecordingIntent`. Starting Action Button dictation 
 ## Speech Model
 
 One set of ASR weights the user can select, together with its id, its download and its
-declared capabilities. Parakeet V3, Fluid Speech Pro, Whisper base, Whisper base.en, hviske
-and ekko are Speech Models.
+declared capabilities. Parakeet V3, Fluid Speech Pro, Cohere Transcribe 2 Nano, Whisper
+base, Whisper base.en, hviske and ekko are Speech Models.
 _Avoid_: model variant, engine (a Speech Model is not the runtime that executes it).
 
 ## Parakeet
@@ -116,6 +116,18 @@ dictation. Copy always credits FluidVoice, never NVIDIA alone, and never calls i
 Parakeet. Its short name is "Fluid Pro". Downloaded from a Mirror.
 _Avoid_: Parakeet Pro, Fluid Parakeet.
 
+## Cohere Transcribe
+
+The Speech Engine running Cohere Labs' Transcribe 2 weights on crispasr's `cohere_v2`
+backend. On iOS its one Speech Model is Cohere Transcribe 2 Nano (q4_k, short name "Cohere
+Nano"): 14 languages (Arabic, Chinese, Dutch, English, French, German, Greek, Italian,
+Japanese, Korean, Polish, Portuguese, Spanish and Vietnamese) and no Danish. On Auto-detect
+it detects among them, so automatic stays automatic. Its Raw Transcript is always the clean
+one, without fillers, false starts or repeated words; there is no setting for the verbatim
+one. Downloaded from crispasr's maintainer's repo at a pinned commit, with no Mirror. hviske
+descends from an earlier Cohere release but is never called Cohere Transcribe.
+_Avoid_: Cohere (alone), cohere_v2 (the backend's code name).
+
 ## Mirror
 
 Codictate's hosted copy of a third-party model, pinned to one exact file, so a download
@@ -133,7 +145,8 @@ content calls for a list and otherwise returns prose. Structure is not a user se
 ## ASR Harness
 
 The runtime library that loads a Speech Model's weights and produces a transcript.
-Codictate iOS has two: **crispasr** runs Whisper base, Whisper base.en and hviske, and
+Codictate iOS has two: **crispasr** runs Whisper base, Whisper base.en, hviske and Cohere
+Transcribe 2 Nano, and
 **parakeet.cpp** runs Parakeet V3, Fluid Speech Pro and ekko. ONNX Runtime, which runs the Punctuation Model, is not a Harness either: it
 recognises no speech. Harness is internal vocabulary and never appears in user-facing copy.
 _Avoid_: backend, engine, whisper.cpp (the last is a Harness implementation detail).
@@ -141,16 +154,19 @@ _Avoid_: backend, engine, whisper.cpp (the last is a Harness implementation deta
 ## Language Lock
 
 A Speech Model's declaration of which Transcription Languages it accepts. `hviske`
-and `ekko` lock to Danish, `base_en` to English, Parakeet V3 and Fluid Speech Pro lock to
-automatic because they take no language input at all, and `base` accepts the full list. A Locked Speech Model
+and `ekko` lock to Danish, `base_en` to English, Cohere Transcribe 2 Nano to its 14
+languages, Parakeet V3 and Fluid Speech Pro lock to automatic because they take no language
+input at all, and `base` accepts the full list. A Locked Speech Model
 disables the languages it cannot run rather than silently ignoring a selection,
 because feeding a Speech Model a language it does not support yields a fluent
 wrong-language transcript and never an error.
 
-Auto-detect is the absence of a choice, not a conflicting one: a Locked Speech Model
-accepts it and runs its pinned language, resolved once in the Host before any engine
-sees it. `languageUnsupportedByModel` therefore fires only on a language the user
-picked explicitly, such as French while hviske is the Speech Model.
+Auto-detect is the absence of a choice, not a conflicting one: every Speech Model accepts
+it. One locked to a single language runs that language, resolved once in the Host before
+any engine sees it; one locked to several (Cohere Transcribe) detects among them.
+`languageUnsupportedByModel` therefore fires only on a language the user picked
+explicitly, such as French while hviske is the Speech Model, or Danish while Cohere
+Transcribe 2 Nano is.
 
 ## Raw Transcript
 

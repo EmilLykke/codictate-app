@@ -803,6 +803,12 @@ extension SpeechModelCatalog.Variant {
             return URL(string:
                 "https://huggingface.co/emillykkegrann/hviske-v5-tiny-GGUF/resolve/main/hviske-v5-tiny-q5_0.gguf"
             )!
+        case .cohereTranscribe2Nano:
+            // Straight from crispasr's maintainer's repo at a pinned commit, with no Mirror
+            // (desktop ADR-0014); the sha256 pin guards against a rewritten file.
+            return URL(string:
+                "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/9a191d6b52e9f34aeb69411cb801c0ec4931f857/cohere-transcribe-2-nano-q4_k.gguf"
+            )!
         case .ekko:
             // The Mirror commit, never `main`: desktop's `EKKO_V1_TINY_MIRROR_REVISION`.
             return URL(string:

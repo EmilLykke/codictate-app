@@ -20,12 +20,14 @@ type Row = (typeof TRANSCRIPTION_LANGUAGE_OPTIONS)[number]
 /**
  * Shown only on a genuine conflict: a language the user picked explicitly that the
  * Speech Model cannot run. Auto-detect never reaches this, so it names Auto-detect
- * as a way out unless the lock is Auto-detect already.
+ * as a way out unless the lock is Auto-detect already. `pinnedId` is null for a
+ * Speech Model locked to several languages.
  */
-function conflictHint(pinnedId: string): string {
-  const pinned = labelForTranscriptionLanguageId(pinnedId)
+function conflictHint(pinnedId: string | null): string {
   const auto = labelForTranscriptionLanguageId('auto')
+  if (pinnedId == null) return `Choose one of them or ${auto} to use it.`
   if (pinnedId === 'auto') return `Choose ${auto} to use it.`
+  const pinned = labelForTranscriptionLanguageId(pinnedId)
   return `Choose ${pinned} or ${auto} to use it.`
 }
 
@@ -94,9 +96,7 @@ export function LanguagePickerContent({
   const header =
     lockNote == null ? undefined : (
       <Text style={styles.lockNote} selectable>
-        {lockUnmet && pinnedId != null
-          ? `${lockNote} ${conflictHint(pinnedId)}`
-          : lockNote}
+        {lockUnmet ? `${lockNote} ${conflictHint(pinnedId)}` : lockNote}
       </Text>
     )
 

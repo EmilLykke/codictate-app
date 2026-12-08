@@ -64,8 +64,8 @@ enum DictationNotification {
     static let endKeyboardWarmSession = Notification.Name("codictate.dictation.endKeyboardWarmSession")
 }
 
-/// Selects between WhisperEngine, CohereEngine and the two ParakeetCppEngines (Parakeet, and
-/// ekko) based on the user's preferred Speech Model stored in the App Group UserDefaults.
+/// Selects between WhisperEngine, CohereEngine (hviske), CohereTranscribeEngine and the two
+/// ParakeetCppEngines (Parakeet, and ekko) based on the user's preferred Speech Model stored in the App Group UserDefaults.
 ///
 /// After the engine, in order: Punctuation Restoration (ekko only, always), then S1-mini
 /// formatting when eligible.
@@ -74,6 +74,9 @@ private final class TranscriptionRouter {
     /// The Host's engines may download a missing model (`ModelManager.ensureModel`).
     private let whisper = WhisperEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
     private let cohere = CohereEngine(modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
+    private let cohereTranscribe = CohereTranscribeEngine(
+        modelPath: { try await ModelManager.shared.ensureModel(variant: $0) }
+    )
     private let ekko = ParakeetCppEngine(engine: .ekko, modelPath: { try await ModelManager.shared.ensureModel(variant: $0) })
     /// Parakeet V3 and Fluid Speech Pro, one loaded at a time.
     private let parakeet = ParakeetCppEngine(
@@ -89,7 +92,7 @@ private final class TranscriptionRouter {
     private func pipeline(suite: UserDefaults) -> TranscriptionPipeline {
         TranscriptionPipeline(
             readiness: { DictationReadiness.shared.resolve(variant: $0, languageId: $1) },
-            engine: { [parakeet, whisper, cohere, ekko] variant in
+            engine: { [parakeet, whisper, cohere, cohereTranscribe, ekko] variant in
                 switch variant.engine {
                 case .parakeet:
                     return parakeet.running(variant)
@@ -98,6 +101,8 @@ private final class TranscriptionRouter {
                     return whisper
                 case .cohere:
                     return cohere
+                case .cohereTranscribe:
+                    return cohereTranscribe
                 case .ekko:
                     return ekko.running(.ekko)
                 }
@@ -116,9 +121,10 @@ private final class TranscriptionRouter {
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil,
             queue: .main
-        ) { [ekko = self.ekko, parakeet = self.parakeet] _ in
+        ) { [ekko = self.ekko, parakeet = self.parakeet, cohereTranscribe = self.cohereTranscribe] _ in
             ekko.unload()
             parakeet.unload()
+            cohereTranscribe.unload()
         }
         // The user is deleting a Speech Model: nothing may keep its files loaded. Each unload
         // runs after any transcription already queued on that engine.
@@ -126,7 +132,10 @@ private final class TranscriptionRouter {
             forName: ModelDownloadNotification.willDelete,
             object: nil,
             queue: .main
-        ) { [parakeet = self.parakeet, whisper = self.whisper, cohere = self.cohere, ekko = self.ekko] note in
+        ) { [
+            parakeet = self.parakeet, whisper = self.whisper, cohere = self.cohere,
+            cohereTranscribe = self.cohereTranscribe, ekko = self.ekko,
+        ] note in
             guard let raw = note.userInfo?["variant"] as? String,
                   let variant = ModelManager.Variant(storedId: raw) else { return }
             NSLog("[KeyboardHost] Releasing \(variant.rawValue) before it is deleted")
@@ -134,6 +143,7 @@ private final class TranscriptionRouter {
             case .parakeet: parakeet.unload()
             case .whisper: whisper.unload()
             case .cohere: cohere.unload()
+            case .cohereTranscribe: cohereTranscribe.unload()
             case .ekko: ekko.unload()
             }
         }
@@ -142,7 +152,7 @@ private final class TranscriptionRouter {
     /// Starts loading the Speech Model when recording starts, so the load runs while the
     /// user speaks and `transcribe()` finds it loaded or joins it. Parakeet V3, Fluid Speech
     /// Pro, and ekko with its Punctuation Model: a first Metal load takes up to seconds.
-    /// Whisper and hviske are not warmed. Fire-and-forget; recording never waits on it.
+    /// Whisper, hviske and Cohere Transcribe are not warmed. Fire-and-forget; recording never waits on it.
     func warmUpForRecording(suite: UserDefaults) {
         let preferred = suite.string(forKey: KeyboardDictationBridge.preferredVariantKey) ?? "base"
         let variant = ModelManager.Variant(storedId: preferred) ?? .base
@@ -170,7 +180,7 @@ private final class TranscriptionRouter {
             if let punctuation {
                 Task { await punctuation.warmUp() }
             }
-        case .whisper, .cohere:
+        case .whisper, .cohere, .cohereTranscribe:
             return
         }
     }

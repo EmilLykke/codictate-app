@@ -1,6 +1,6 @@
 import { StyleSheet, View } from 'react-native'
 import {
-  isLanguageLocked,
+  lockedLanguageIdFor,
   resolveTranscriptionLanguageId,
   speechModelLabel,
 } from '@/constants/speech-models'
@@ -28,8 +28,9 @@ export function ModelLanguageChips({
     resolveTranscriptionLanguageId(modelVariant, languageId)
   )
   // Language Lock: the chip still opens the sheet, which is where the lock is
-  // explained and the accepted languages can be picked.
-  const languageLocked = isLanguageLocked(modelVariant)
+  // explained and the accepted languages can be picked. Only a lock to one language
+  // fixes it; a Speech Model locked to several still lets the user choose.
+  const languageLocked = lockedLanguageIdFor(modelVariant) != null
 
   return (
     <View style={styles.row}>

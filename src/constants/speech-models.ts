@@ -10,8 +10,9 @@ import type { ModelVariant } from 'codictate-dictation'
  * A Locked Speech Model disables the rows it cannot run instead of accepting a
  * selection and ignoring it, because English-only or Danish-only weights fed
  * another language return a fluent wrong-language transcript and never an error.
- * `auto` stays pickable: it is the absence of a choice, and a Locked Speech Model
- * runs its pinned language for it. See `resolveTranscriptionLanguageId`.
+ * `auto` stays pickable: it is the absence of a choice. A Speech Model locked to
+ * one language runs that language for it; one locked to several (Cohere
+ * Transcribe) detects among them. See `resolveTranscriptionLanguageId`.
  *
  * Dictation Readiness is not computed here. The Host owns that verdict; this
  * table only decides what the UI offers.
@@ -38,6 +39,28 @@ export type SpeechModel = {
 /** The Transcription Language id meaning "the user expressed no preference". */
 const AUTO_LANGUAGE_ID = 'auto'
 
+/**
+ * Cohere Transcribe's 14 languages as picker ids (both Mandarin rows are its
+ * `zh`). Keep in sync with `Variant.cohereTranscribeLanguages` in Swift.
+ */
+const COHERE_TRANSCRIBE_LANGUAGE_IDS = [
+  'ar',
+  'de',
+  'el',
+  'en',
+  'es',
+  'fr',
+  'it',
+  'ja',
+  'ko',
+  'nl',
+  'pl',
+  'pt',
+  'vi',
+  'zh-cn',
+  'zh-tw',
+] as const
+
 export const SPEECH_MODELS: readonly SpeechModel[] = [
   {
     // NVIDIA's original Parakeet TDT 0.6B v3, from Codictate's mirror as a q4_k GGUF
@@ -63,6 +86,20 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
     lockNote:
       'Fluid Speech Pro detects the language itself, so the language stays on Auto-detect.',
     recommended: true,
+  },
+  {
+    // Cohere Labs' Transcribe 2 Nano as a q4_k GGUF (283,641,920 bytes), downloaded
+    // from crispasr's maintainer's repo at a pinned commit, with no Mirror. 14
+    // languages, no Danish; it detects among them on Auto-detect, so `auto` stays
+    // `auto`. Its Raw Transcript is always the clean one.
+    variant: 'cohere_transcribe_2_nano',
+    label: 'Cohere Transcribe 2 Nano',
+    meta: 'Cohere Labs · 14 languages',
+    sizeMb: '284',
+    description: '14 languages, no Danish. Small and quick.',
+    acceptedLanguageIds: COHERE_TRANSCRIBE_LANGUAGE_IDS,
+    lockNote:
+      'Cohere Transcribe 2 Nano transcribes 14 languages, and no Danish. Auto-detect picks among them.',
   },
   {
     variant: 'base',
@@ -143,20 +180,16 @@ export function acceptedLanguageIdsFor(
   return BY_VARIANT.get(variant as ModelVariant)?.acceptedLanguageIds ?? null
 }
 
-export function isLanguageLocked(variant: string): boolean {
-  return acceptedLanguageIdsFor(variant) != null
-}
-
 export function acceptsTranscriptionLanguage(
   variant: string,
   languageId: string
 ): boolean {
+  // `auto` is the absence of a choice, not a conflicting one. A Speech Model locked
+  // to one language takes it and runs that language instead, one locked to several
+  // detects among them, so only an explicitly picked other language conflicts.
+  if (languageId === AUTO_LANGUAGE_ID) return true
   const accepted = acceptedLanguageIdsFor(variant)
-  if (accepted == null || accepted.includes(languageId)) return true
-  // `auto` is the absence of a choice, not a conflicting one. A Locked Speech Model
-  // takes it and runs its pinned language instead, so only an explicitly picked
-  // other language conflicts.
-  return languageId === AUTO_LANGUAGE_ID && lockedLanguageIdFor(variant) != null
+  return accepted == null || accepted.includes(languageId)
 }
 
 /**
@@ -174,7 +207,10 @@ export function resolveTranscriptionLanguageId(
   return pinned
 }
 
-/** The one language a Locked Speech Model pins to, or `null` when unlocked. */
+/**
+ * The one language a Locked Speech Model pins to, or `null` when unlocked or
+ * locked to several languages.
+ */
 export function lockedLanguageIdFor(variant: string): string | null {
   const accepted = acceptedLanguageIdsFor(variant)
   if (accepted == null || accepted.length !== 1) return null

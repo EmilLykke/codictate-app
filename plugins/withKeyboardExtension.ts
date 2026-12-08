@@ -7,7 +7,7 @@
  *
  * During prebuild this plugin:
  *  1. Copies extension sources from targets/CodictateDictationKeyboard/ to ios/.
- *  2. Copies the Obj-C++ bridge headers (WhisperBridge.h, CohereBridge.h, EkkoBridge.h, ...) into ios/codictateapp/ and patches codictateapp-Bridging-Header.h.
+ *  2. Copies the Obj-C++ bridge headers (WhisperBridge.h, CohereBridge.h, CohereV2Bridge.h, EkkoBridge.h, ...) into ios/codictateapp/ and patches codictateapp-Bridging-Header.h.
  *  3. Copies other targets/codictateapp/*.swift into ios/codictateapp/ (not KeyboardHostRecorder; see 4).
  *  4. Injects targets/codictateapp/KeyboardHostRecorder.swift into AppDelegate.swift (app target).
  *  5. Patches AppDelegate (bootstrap on every launch, codictateapp://keyboard-record and
@@ -653,6 +653,12 @@ function syncKeyboardExtensionAndWireHostTranscription(
     );
     ensureSourceFileBuiltByMainAppTarget(
       project,
+      `${appTargetName}/CohereV2Bridge.mm`,
+      hostSourceGroup,
+      appUuid,
+    );
+    ensureSourceFileBuiltByMainAppTarget(
+      project,
       `${appTargetName}/S1MiniBridge.mm`,
       hostSourceGroup,
       appUuid,
@@ -741,6 +747,12 @@ function syncKeyboardExtensionAndWireHostTranscription(
     ensureSourceFileBuiltByMainAppTarget(
       project,
       `${appTargetName}/CohereEngine.swift`,
+      hostSourceGroup,
+      appUuid,
+    );
+    ensureSourceFileBuiltByMainAppTarget(
+      project,
+      `${appTargetName}/CohereTranscribeEngine.swift`,
       hostSourceGroup,
       appUuid,
     );
@@ -1153,6 +1165,7 @@ const withKeyboardExtension: ConfigPlugin = (config) => {
         for (const header of [
           "WhisperBridge.h",
           "CohereBridge.h",
+          "CohereV2Bridge.h",
           "S1MiniBridge.h",
           "EkkoBridge.h",
           "EkkoPncBridge.h",

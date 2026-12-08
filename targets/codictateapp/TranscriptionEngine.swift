@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Abstraction over ASR backends (Parakeet and ekko on parakeet.cpp, Whisper, cohere).
+/// Abstraction over ASR backends (Parakeet and ekko on parakeet.cpp, Whisper, cohere, cohere_v2).
 /// Conforming types must be safe to call from any thread; the router
 /// serializes access so only one transcription runs at a time.
 ///
@@ -10,7 +10,8 @@ import Foundation
 /// Speech Model by `SpeechModelCatalog.Variant.resolvedLanguageId`, so a Speech Model with
 /// a pinned language never receives a bare `auto`. Each engine converts from there at
 /// its own boundary -- Parakeet takes no language input, Whisper maps the id to a
-/// whisper code, and cohere pins Danish.
+/// whisper code, cohere pins Danish, and Cohere Transcribe (cohere_v2) maps it to its code or
+/// keeps `auto`.
 ///
 /// Every engine is compiled into the Host and the Dictation AU (`CodictateFormattingAU`)
 /// too, which runs it for the keyboard's In-keyboard path. The

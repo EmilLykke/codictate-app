@@ -90,6 +90,8 @@ const HOST_SOURCES = [
   "WhisperBridge.mm",
   "CohereEngine.swift",
   "CohereBridge.mm",
+  "CohereTranscribeEngine.swift",
+  "CohereV2Bridge.mm",
   "AudioSlicer.swift",
   "ParakeetCppEngine.swift",
   "EkkoBridge.mm",
@@ -352,7 +354,8 @@ function applyBuildSettings(
     // Expo's own DEVELOPMENT_TEAM mod runs before this target exists.
     if (teamId) bs.DEVELOPMENT_TEAM = teamId;
     bs.SWIFT_OBJC_BRIDGING_HEADER = `"${AU_NAME}/${AU_NAME}-Bridging-Header.h"`;
-    // The app's sources folder holds the bridges' headers and cohere.h (withCrispASR);
+    // The app's sources folder holds the bridges' headers, cohere.h and cohere_v2.h
+    // (withCrispASR);
     // the quoted `#import "crispasr.h"` and `#import "llama.h"` need the slices' Headers/.
     bs.HEADER_SEARCH_PATHS = [
       '"$(inherited)"',

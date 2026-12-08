@@ -16,6 +16,8 @@ final class AppGroupModelManager {
         case ekko = "ekko"
         /// Fluid Speech Pro, FluidVoice's fine-tune of Parakeet.
         case fluidSpeechPro = "fluid_speech_pro"
+        /// Cohere Transcribe 2 Nano, Cohere Labs' smaller Transcribe 2.
+        case cohereTranscribe2Nano = "cohere_transcribe_2_nano"
 
         /// The Transcription Language id meaning "let the Speech Model decide".
         static let automaticLanguageId = "auto"
@@ -26,6 +28,7 @@ final class AppGroupModelManager {
             case whisper
             case cohere
             case ekko
+            case cohereTranscribe
         }
 
         var engine: Engine {
@@ -34,6 +37,7 @@ final class AppGroupModelManager {
             case .base, .baseEn: return .whisper
             case .hviske: return .cohere
             case .ekko: return .ekko
+            case .cohereTranscribe2Nano: return .cohereTranscribe
             }
         }
 
@@ -45,6 +49,7 @@ final class AppGroupModelManager {
             case .hviske: return "Hviske V5 Tiny Q5"
             case .ekko: return "Ekko V1 Tiny Q5"
             case .fluidSpeechPro: return "Fluid Speech Pro"
+            case .cohereTranscribe2Nano: return "Cohere Transcribe 2 Nano"
             }
         }
 
@@ -56,20 +61,26 @@ final class AppGroupModelManager {
             case .base: return nil
             case .baseEn: return ["en"]
             case .hviske, .ekko: return ["da"]
+            case .cohereTranscribe2Nano: return Variant.cohereTranscribeLanguages
             }
         }
+
+        /// Cohere Transcribe's 14 languages as picker ids (both Mandarin rows are its `zh`).
+        static let cohereTranscribeLanguages = [
+            "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh-cn", "zh-tw",
+        ]
 
         /// Parakeet V3 and Fluid Speech Pro take no language input at all, so they lock to
         /// automatic rather than to a list of codes.
         var locksLanguageToAutomatic: Bool {
             switch self {
             case .parakeet, .fluidSpeechPro: return true
-            case .base, .baseEn, .hviske, .ekko: return false
+            case .base, .baseEn, .hviske, .ekko, .cohereTranscribe2Nano: return false
             }
         }
 
         /// The single Transcription Language a locked Speech Model runs, or nil when it
-        /// accepts the full list.
+        /// accepts the full list or several languages.
         var pinnedLanguageId: String? {
             if locksLanguageToAutomatic { return Variant.automaticLanguageId }
             guard let supported = supportedLanguages, supported.count == 1 else { return nil }
@@ -77,13 +88,14 @@ final class AppGroupModelManager {
         }
 
         /// A Speech Model locked to a language list accepts exactly that list, plus the
-        /// automatic id: `auto` is the absence of a choice, not a conflicting one, and
-        /// `resolvedLanguageId` turns it into the pinned language before any engine
-        /// sees it. A Speech Model locked to automatic accepts only automatic.
+        /// automatic id: `auto` is the absence of a choice, not a conflicting one.
+        /// `resolvedLanguageId` turns it into the pinned language of a one-language lock;
+        /// a Speech Model locked to several languages detects among them. A Speech Model
+        /// locked to automatic accepts only automatic.
         func accepts(languageId: String) -> Bool {
-            if locksLanguageToAutomatic { return languageId == Variant.automaticLanguageId }
+            if languageId == Variant.automaticLanguageId { return true }
+            if locksLanguageToAutomatic { return false }
             guard let supported = supportedLanguages else { return true }
-            if languageId == Variant.automaticLanguageId, pinnedLanguageId != nil { return true }
             return supported.contains(languageId)
         }
 
@@ -105,6 +117,7 @@ final class AppGroupModelManager {
             case .hviske: return "hviske-v5-tiny-q5_0.gguf"
             case .ekko: return "ekko-v1-tiny-q5_0.gguf"
             case .fluidSpeechPro: return "fluid-speech-pro-q4_k.gguf"
+            case .cohereTranscribe2Nano: return "cohere-transcribe-2-nano-q4_k.gguf"
             }
         }
 
@@ -117,10 +130,13 @@ final class AppGroupModelManager {
             case .ekko: return 134_710_976
             case .parakeet: return 675_200_864
             case .fluidSpeechPro: return 675_201_184
+            case .cohereTranscribe2Nano: return 283_641_920
             }
         }
 
-        static let all: [Variant] = [.parakeet, .fluidSpeechPro, .base, .baseEn, .hviske, .ekko]
+        static let all: [Variant] = [
+            .parakeet, .fluidSpeechPro, .cohereTranscribe2Nano, .base, .baseEn, .hviske, .ekko,
+        ]
 
         /// Mirror of `SpeechModelCatalog.Variant.retiredIds`: ids a stored selection may
         /// still hold, and the Speech Model each now means.
@@ -201,7 +217,7 @@ final class AppGroupModelManager {
     /// ekko is ready only with its GGUF and every ekko-pnc runtime file on disk.
     func modelIsReady(for variant: Variant) -> Bool {
         switch variant {
-        case .parakeet, .fluidSpeechPro, .base, .baseEn, .hviske:
+        case .parakeet, .fluidSpeechPro, .cohereTranscribe2Nano, .base, .baseEn, .hviske:
             return weightsArePresent(variant)
         case .ekko:
             return weightsArePresent(variant) && punctuationModelIsInstalled

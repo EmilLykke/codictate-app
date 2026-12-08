@@ -94,8 +94,8 @@ const licenses: LicenseEntry[] = [
     licenseUrl: 'https://github.com/CrispStrobe/CrispASR/blob/main/LICENSE',
     projectUrl: 'https://github.com/CrispStrobe/CrispASR',
     note:
-      'ggml speech recognition runtime, linked as an xcframework. It loads both ' +
-      'the Whisper and the Hviske speech models.',
+      'ggml speech recognition runtime, linked as an xcframework. It loads the ' +
+      'Whisper, the Hviske and the Cohere Transcribe speech models.',
   },
   {
     name: 'hviske-v5-tiny',
@@ -127,6 +127,19 @@ const licenses: LicenseEntry[] = [
       "Corporation under the NVIDIA Open Model License. RyeAI's modifications " +
       'are under CC BY 4.0, and the CoRal restrictions and the FT Speech terms ' +
       'also apply.',
+  },
+  {
+    name: 'Cohere Transcribe 2 Nano',
+    copyright: 'Copyright Cohere Labs',
+    licenseType: 'Apache License 2.0',
+    licenseUrl: 'https://www.apache.org/licenses/LICENSE-2.0',
+    projectUrl: 'https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano',
+    note:
+      "Cohere Labs' speech recognition weights, used for on-device dictation " +
+      "in 14 languages. Codictate downloads the CrispASR project's q4_k GGUF " +
+      'conversion unchanged from ' +
+      'huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF. The file is a ' +
+      'converted and quantized copy, not the original weights.',
   },
   {
     name: 'parakeet.cpp',
