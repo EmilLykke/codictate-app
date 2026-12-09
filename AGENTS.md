@@ -45,6 +45,8 @@ Engine selection is stored in UserDefaults under `preferredModelVariant` (App Gr
 
 ## Speech Models
 
+Adding one, here or on desktop, follows the `add-speech-model` skill in `../codictate/.agents/skills/add-speech-model/SKILL.md`.
+
 | Variant | Engine | Storage | Size | Hardware |
 |---|---|---|---|---|
 | `parakeet` | Parakeet V3: NVIDIA Parakeet TDT 0.6B v3 q4_k (parakeet.cpp) | `parakeet-tdt-0.6b-v3-q4_k.gguf` (App Group) | ~675 MB | GPU (Metal) |
