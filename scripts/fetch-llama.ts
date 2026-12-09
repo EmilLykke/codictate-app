@@ -1,8 +1,6 @@
 /// <reference types="node" />
 
 import { execFileSync } from "node:child_process";
-import * as crypto from "node:crypto";
-import { once } from "node:events";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -16,6 +14,7 @@ import {
   LLAMA_XCFRAMEWORK_ARCHIVE,
   LLAMA_XCFRAMEWORK_NAME,
 } from "./vendor-manifest";
+import { downloadVerified } from "./vendor-fetch";
 
 const root = path.resolve(__dirname, "..");
 const vendor = path.join(root, LLAMA_VENDOR_DIR);
@@ -32,29 +31,6 @@ function current(): boolean {
       fs.existsSync(path.join(framework, slice, "llama.framework", "llama")),
     )
   );
-}
-
-async function download(destination: string): Promise<void> {
-  const response = await fetch(url);
-  if (!response.ok || !response.body)
-    throw new Error(`HTTP ${response.status} for ${url}`);
-  const hash = crypto.createHash("sha256");
-  const output = fs.createWriteStream(destination);
-  const reader = response.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    hash.update(value);
-    if (!output.write(value)) await once(output, "drain");
-  }
-  output.end();
-  await once(output, "finish");
-  const actual = hash.digest("hex");
-  if (actual !== LLAMA_XCFRAMEWORK_ARCHIVE.sha256) {
-    throw new Error(
-      `sha256 mismatch for ${LLAMA_XCFRAMEWORK_ARCHIVE.asset}: ${actual}`,
-    );
-  }
 }
 
 function archiveRoot(zip: string): string {
@@ -101,7 +77,12 @@ async function main(): Promise<void> {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "codictate-llama-"));
   try {
     const zip = path.join(temp, LLAMA_XCFRAMEWORK_ARCHIVE.asset);
-    await download(zip);
+    await downloadVerified(
+      "[fetch-llama]",
+      url,
+      LLAMA_XCFRAMEWORK_ARCHIVE.sha256,
+      zip,
+    );
     const prefix = archiveRoot(zip);
     const base = `${prefix}${LLAMA_XCFRAMEWORK_NAME}`;
     execFileSync("unzip", [

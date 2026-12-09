@@ -15,8 +15,6 @@
  */
 
 import { execFileSync } from "node:child_process";
-import * as crypto from "node:crypto";
-import { once } from "node:events";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -34,6 +32,7 @@ import {
   CRISPASR_XCFRAMEWORK_NAME,
   crispasrSourceHeaderUrl,
 } from "./vendor-manifest";
+import { downloadVerified } from "./vendor-fetch";
 
 const LOG = "[fetch-crispasr]";
 
@@ -59,59 +58,6 @@ function isUpToDate(): boolean {
   return CRISPASR_IOS_SLICES.every((slice) =>
     fs.existsSync(path.join(XCFRAMEWORK_DIR, slice, "crispasr.framework")),
   );
-}
-
-function formatMiB(bytes: number): string {
-  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
-}
-
-/**
- * Streams to disk while hashing, so a 500 MB archive never sits in memory. A
- * digest mismatch deletes the file and exits non-zero: a half-right ASR runtime
- * is worse than no runtime.
- */
-async function downloadAndVerify(url: string, dest: string): Promise<void> {
-  console.log(`${LOG} downloading ${url}`);
-  const response = await fetch(url);
-  if (!response.ok || !response.body) {
-    throw new Error(
-      `${LOG} download failed: HTTP ${response.status} for ${url}`,
-    );
-  }
-
-  const total = Number(response.headers.get("content-length") ?? 0);
-  const hash = crypto.createHash("sha256");
-  const out = fs.createWriteStream(dest);
-  const reader = response.body.getReader();
-  let received = 0;
-  let nextReport = 0;
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    hash.update(value);
-    received += value.byteLength;
-    if (!out.write(value)) await once(out, "drain");
-    if (received >= nextReport) {
-      const pct = total ? ` (${Math.floor((received / total) * 100)}%)` : "";
-      console.log(`${LOG}   ${formatMiB(received)}${pct}`);
-      nextReport = received + 50 * 1024 * 1024;
-    }
-  }
-  out.end();
-  await once(out, "finish");
-
-  const digest = hash.digest("hex");
-  if (digest !== CRISPASR_XCFRAMEWORK_ARCHIVE.sha256) {
-    fs.rmSync(dest, { force: true });
-    throw new Error(
-      `${LOG} sha256 mismatch for ${CRISPASR_XCFRAMEWORK_ARCHIVE.asset}\n` +
-        `  expected ${CRISPASR_XCFRAMEWORK_ARCHIVE.sha256}\n` +
-        `  actual   ${digest}\n` +
-        `The pinned release asset changed or the download is corrupt. Do not build against it.`,
-    );
-  }
-  console.log(`${LOG} sha256 verified (${formatMiB(received)})`);
 }
 
 /** Path prefix the xcframework sits under inside the archive, "" when at the root. */
@@ -263,7 +209,12 @@ async function main(): Promise<void> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "crispasr-"));
   const zipPath = path.join(tmpDir, CRISPASR_XCFRAMEWORK_ARCHIVE.asset);
   try {
-    await downloadAndVerify(ARCHIVE_URL, zipPath);
+    await downloadVerified(
+      LOG,
+      ARCHIVE_URL,
+      CRISPASR_XCFRAMEWORK_ARCHIVE.sha256,
+      zipPath,
+    );
     extractIosSlices(zipPath, path.join(tmpDir, "extract"));
     pruneInfoPlist();
     await fetchSourceHeaders();
