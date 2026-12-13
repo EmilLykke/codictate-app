@@ -145,6 +145,8 @@ Architectural decisions and their rejected alternatives live in `docs/adr/`:
 | `0002-s1-mini-for-optional-english-cleanup.md` | S1-mini is the optional English Formatting Model |
 | `0003-parakeet-cpp-and-onnx-runtime-for-ekko.md` | parakeet.cpp, built from source as a dynamic framework, runs the Danish ekko beside hviske; ONNX Runtime runs its Punctuation Model ekko-pnc |
 | `0004-parakeet-runs-on-parakeet-cpp.md` | Parakeet V3 and Fluid Speech Pro run on parakeet.cpp with our mmap patch, in the Host and the Dictation AU; FluidAudio is removed |
+| `0005-android-keyboard-runs-in-the-host.md` | On Android the keyboard runs inside the Host with one path; no Dictation AU, Warm or Cold path |
+| `0006-android-engines-built-in-house-one-so-per-engine.md` | Android engines are our own NDK builds, one isolated `.so` per engine with private ggml; ONNX Runtime from the Maven AAR |
 
 ## Linting / type checking
 

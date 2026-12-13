@@ -1,0 +1,17 @@
+# Android engines are our own NDK builds, one isolated library per engine
+
+On Android we build crispasr (v0.8.57), parakeet.cpp (with our mmap patch) and llama.cpp ourselves with the NDK. Each becomes one self-contained `.so` with its own ggml linked in statically, exporting only its engine's C API. ONNX Runtime comes from Microsoft's pinned `onnxruntime-android` Maven AAR. Gradle compiles only our thin JNI wrapper. The built libraries are pinned by sha256 in `scripts/vendor-manifest.ts`, hosted on `vendor-*-android` prereleases of this repo, and fetched and cached like the iOS xcframeworks. For Android only, this departs from ADR-0001's reliance on the unchanged upstream crispasr binary.
+
+## Considered Options
+
+- **Upstream Android prebuilts.** Rejected. crispasr's is aligned to 4 KB pages (Google refuses app updates without 16 KB support from February 2027), is missing its `libomp.so` and has no dotprod. llama.cpp's uses the same `libggml*.so` names as crispasr's, and two libraries with one name cannot ship side by side.
+- **One shared ggml.** Rejected: crispasr, llama.cpp and parakeet.cpp pin different, diverging ggml versions.
+- **Build every engine from source in Gradle on every build.** Rejected as the default because it is slow. whisper.rn and llama.rn also ship prebuilt cores and build from source only on request.
+- **sherpa-onnx** (codictate#26). Rejected: it would be a second set of engines to maintain, with Speech Models that differ from iOS.
+
+## Consequences
+
+- Android's dynamic linker looks symbols up globally, so ggml symbols visible from more than one library would cross-bind between engines. The build fails if a library exports anything besides its C API.
+- Libraries link with `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, target `armv8.2-a+dotprod`, build without OpenMP, and are built for `arm64-v8a` only. CPU only: Vulkan is a separate, measured experiment.
+- Phones without dotprod (Cortex-A53) would crash. A plain `armv8-a` build of each engine, chosen at load time, must be added before any public release.
+- The cohere and cohere_v2 backends have never been validated on Android, so each Speech Model is checked on a real phone.

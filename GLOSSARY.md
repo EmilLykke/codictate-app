@@ -6,11 +6,11 @@ One speak-to-text cycle: start recording, stop, transcribe, deliver the transcri
 
 ## Cold path
 
-Keyboard signals the host by opening `codictateapp://keyboard-record`. Used when no valid keyboard warm session exists and the In-keyboard path is not eligible, or when an In-keyboard capture fails to start.
+Keyboard signals the host by opening `codictateapp://keyboard-record`. Used when no valid keyboard warm session exists and the In-keyboard path is not eligible, or when an In-keyboard capture fails to start. iOS only.
 
 ## Warm path
 
-Keyboard writes `phase=start` to the App Group and posts a Darwin notification. The host must already be running a **listen session** (continuous `AVAudioEngine` + `UIBackgroundModes: audio`). A background `DispatchSourceTimer` polls App Group phase every ~250ms (Darwin alone is unreliable while backgrounded). The keyboard must **not** call `extensionContext.open` on the warm path. A valid warm session takes precedence over the In-keyboard path, so the keyboard and the Host never both own the microphone.
+Keyboard writes `phase=start` to the App Group and posts a Darwin notification. The host must already be running a **listen session** (continuous `AVAudioEngine` + `UIBackgroundModes: audio`). A background `DispatchSourceTimer` polls App Group phase every ~250ms (Darwin alone is unreliable while backgrounded). The keyboard must **not** call `extensionContext.open` on the warm path. A valid warm session takes precedence over the In-keyboard path, so the keyboard and the Host never both own the microphone. iOS only.
 
 ## In-keyboard path
 
@@ -26,7 +26,8 @@ warm session, and an idle shared phase. Otherwise the keyboard uses the Warm or 
 S1-mini does not block it: a warm Host records and formats as before, and without one the
 Dictation AU formats the text. A capture that fails to start hands that tap to the Cold
 path; a failed load or transcription shows "Transcription failed" and sets the path aside
-for that Speech Model in the keyboard process, so the next tap goes to the Host.
+for that Speech Model in the keyboard process, so the next tap goes to the Host. iOS only:
+the Android keyboard is part of the Host and has a single path.
 _Avoid_: local dictation, keyboard ASR.
 
 ## Dictation AU
@@ -42,7 +43,7 @@ Model and S1-mini while the user speaks, holds one Speech Model at a time, and f
 everything when the keyboard goes away or memory runs short. It uses the GPU as the Host
 does and drops to the CPU for the rest of its life if the GPU fails. Formatting never fails a Dictation turn: on any fault or
 after its timeout the keyboard inserts the unformatted text. Internal vocabulary; it never
-appears in user-facing copy.
+appears in user-facing copy. iOS only; Android has no counterpart.
 _Avoid_: plugin, effect, Formatting AU (its former name).
 
 ## Keyboard warm session / listen session
@@ -51,9 +52,11 @@ After the first completed keyboard dictation, the host starts a continuous AVAud
 
 Warm-window validity is determined by `kbdWarmSessionActive` + `kbdWarmSessionExpiry`, not by engine readiness alone.
 
+iOS only: the Android keyboard records by itself, so it needs no warm session.
+
 ## Standby Live Activity
 
-Passive Dynamic Island / lock-screen state after keyboard dictation completes. Shows the keyboard warm session is armed. No `widgetURL` (tap does not open the app). Swiping it away ends the warm session.
+Passive Dynamic Island / lock-screen state after keyboard dictation completes. Shows the keyboard warm session is armed. No `widgetURL` (tap does not open the app). Swiping it away ends the warm session. iOS only.
 
 ## Keyboard dictate button (visual states)
 
@@ -77,11 +80,21 @@ _Avoid_: model picker, model menu.
 
 ## Host
 
-The main Codictate iOS app process running `KeyboardHostRecorder`. Owns recording, transcription, and warm session state. Does not require React Native for keyboard or Action Button dictation.
+The Codictate app process that owns recording, transcription and Speech Model downloads, without needing React Native. On iOS it is the main app process running `KeyboardHostRecorder`, separate from the keyboard extension, and also owns warm session state. On Android the keyboard runs inside the Host, so a keyboard Dictation turn records and transcribes there directly.
 
 ## Action Button dictation
 
-Independent toggle via `AudioRecordingIntent`. Starting Action Button dictation **ends** any active keyboard warm session (listen engine stopped, warm flags cleared). The keyboard can still stop an in-progress Action Button recording via the Dictate button (writes `stop_requested` + Darwin stop wake).
+On iOS, an independent toggle via `AudioRecordingIntent`. Starting Action Button dictation **ends** any active keyboard warm session (listen engine stopped, warm flags cleared). The keyboard can still stop an in-progress Action Button recording via the Dictate button (writes `stop_requested` + Darwin stop wake). Its Android counterpart is the **Quick Settings tile**.
+
+## Voice input
+
+Android's way for another keyboard's mic key, such as Gboard's, to hand one Dictation turn to Codictate and get the transcript back, without the user switching to the Codictate keyboard. Android only.
+_Avoid_: voice IME, voice subtype.
+
+## Quick Settings tile
+
+Android's system-wide way to start and stop a Dictation turn without opening Codictate, standing in for **Action Button dictation**.
+_Avoid_: shortcut, toggle.
 
 ## Speech Model
 
