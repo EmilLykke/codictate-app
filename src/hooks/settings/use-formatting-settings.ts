@@ -35,8 +35,11 @@ export function useFormattingSettings() {
     setContextState(getFormattingContext())
     void getFormattingModelStatus().then((next) => {
       setStatus(next)
-      // A download in flight keeps the progress it last reported.
-      setDownloadProgress((prev) => (next.downloading ? (prev ?? 0) : null))
+      // A download in flight shows the Host's progress (Android), or the last one
+      // this screen saw.
+      setDownloadProgress((prev) =>
+        next.downloading ? Math.max(prev ?? 0, next.progress ?? 0) : null
+      )
     })
   }, [])
 

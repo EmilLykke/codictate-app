@@ -60,6 +60,9 @@ class FormattingManager internal constructor(
   private val lock = Any()
   private var download: Download? = null
 
+  /** The running download's last progress, so a screen opened mid-download shows it. */
+  @Volatile private var downloadFraction = 0.0
+
   fun addListener(listener: FormattingListener) {
     listeners.addIfAbsent(listener)
   }
@@ -87,6 +90,7 @@ class FormattingManager internal constructor(
       "expectedSize" to S1Mini.PINNED.bytes,
       "path" to if (ready) modelFile.absolutePath else null,
     )
+    if (status["downloading"] == true) status["progress"] = downloadFraction
     if (error != null) status["error"] = error
     return status
   }
@@ -107,12 +111,14 @@ class FormattingManager internal constructor(
       try {
         var lastFraction = -1.0
         var lastAt = 0L
+        downloadFraction = 0.0
         emit { it.onFormattingModelProgress(0.0) }
-        models.downloadPinnedFile(S1Mini.URL, modelFile, S1Mini.PINNED) { fraction ->
+        models.downloadPinnedFile(S1Mini.URL, modelFile, S1Mini.PINNED, "S1-mini") { fraction ->
           val now = SystemClock.elapsedRealtime()
           if (fraction - lastFraction >= 0.005 || now - lastAt >= 100) {
             lastFraction = fraction
             lastAt = now
+            downloadFraction = fraction.coerceIn(0.0, 1.0)
             emit { it.onFormattingModelProgress(fraction.coerceIn(0.0, 1.0)) }
           }
         }

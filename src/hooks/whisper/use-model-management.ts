@@ -27,6 +27,20 @@ export function useModelManagement() {
       ([list, pref]) => {
         setModels(list)
         setPreferredVariant(pref)
+        // A download that runs on while the app was away (Android reports it) shows
+        // its true progress at once rather than none until its next event.
+        setDownloadProgress((prev) => {
+          let next = prev
+          for (const m of list) {
+            if (m.downloading && typeof m.progress === 'number') {
+              next = {
+                ...next,
+                [m.variant]: Math.max(prev[m.variant] ?? 0, m.progress),
+              }
+            }
+          }
+          return next
+        })
       }
     )
   }, [])

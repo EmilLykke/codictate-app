@@ -41,7 +41,14 @@ export type ModelVariant =
 export type ModelProgressEvent = { variant: ModelVariant; progress: number };
 export type ModelDownloadEndedEvent = { variant: ModelVariant };
 export type PreferredModelChangeEvent = { variant: string };
-export type ModelInfo = { variant: ModelVariant; ready: boolean; size: number };
+export type ModelInfo = {
+  variant: ModelVariant;
+  ready: boolean;
+  size: number;
+  /** Android: a download is in flight, with its last progress (0 to 1). */
+  downloading?: boolean;
+  progress?: number | null;
+};
 
 export type FormattingModel = "off" | "s1-mini";
 export type FormattingStyle =
@@ -58,6 +65,8 @@ export type FormattingModelStatus = {
   size: number;
   expectedSize: number;
   path: string | null;
+  /** Android: the running download's last progress (0 to 1), while `downloading`. */
+  progress?: number;
   error?: string;
 };
 

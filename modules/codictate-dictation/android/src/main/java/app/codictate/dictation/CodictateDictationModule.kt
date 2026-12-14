@@ -2,6 +2,8 @@ package app.codictate.dictation
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import app.codictate.dictation.host.CodictateHost
 import app.codictate.dictation.host.DictationReadinessState
 import app.codictate.dictation.host.DictationSource
@@ -166,6 +168,7 @@ class CodictateDictationModule : Module() {
     // A Promise, like `ensureModel`: JS shows the Host's message as is.
     AsyncFunction("ensureFormattingModel") { promise: Promise ->
       val formatting = host.formatting
+      if (!formatting.modelIsReady) requestNotificationPermission()
       appContext.backgroundCoroutineScope.launch {
         try {
           promise.resolve(formatting.ensureModel())
@@ -186,6 +189,7 @@ class CodictateDictationModule : Module() {
     AsyncFunction("ensureModel") { variant: String?, promise: Promise ->
       val host = host
       val model = model(variant)
+      if (!host.models.isReady(model)) requestNotificationPermission()
       appContext.backgroundCoroutineScope.launch {
         try {
           host.models.ensure(model)
@@ -205,6 +209,9 @@ class CodictateDictationModule : Module() {
           "variant" to model.id,
           "ready" to models.isReady(model),
           "size" to models.installedBytes(model),
+          // A screen opened mid-download shows its progress at once, not 0% until the next event.
+          "downloading" to models.isDownloading(model),
+          "progress" to models.downloadProgress(model),
           "label" to model.label,
           "engine" to model.engine.id,
           // Language Lock: `supportedLanguages` null means the full picker.
@@ -225,6 +232,22 @@ class CodictateDictationModule : Module() {
 
   /** As iOS: an unknown or missing id means Base. */
   private fun model(variant: String?): SpeechModel = SpeechModel.fromId(variant) ?: SpeechModel.BASE
+
+  /**
+   * Asks once per download for the notification that shows its progress (Android 13 and
+   * later). Never waits and never blocks the download: refused, it runs without the
+   * notification, which then shows only in the system's list of running apps.
+   */
+  private fun requestNotificationPermission() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+    val permissions = appContext.permissions ?: return
+    try {
+      permissions.askForPermissions(PermissionsResponseListener { }, Manifest.permission.POST_NOTIFICATIONS)
+    } catch (_: IllegalStateException) {
+      // No Activity, or another request is showing.
+    }
+  }
 
   private suspend fun requestMicrophonePermission() {
     val permissions = appContext.permissions ?: return

@@ -3,8 +3,25 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <!-- Speech Model downloads (host/ModelManager.kt). -->
   <uses-permission android:name="android.permission.INTERNET" />
+  <!--
+    A download keeps running when the user leaves the app (host/ModelDownloadService.kt): a
+    user-initiated data transfer job on Android 14 and later, a foreground service below, both
+    with a progress notification.
+  -->
+  <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
   <application>
+    <service
+        android:name="app.codictate.dictation.host.ModelDownloadJobService"
+        android:permission="android.permission.BIND_JOB_SERVICE"
+        android:exported="false" />
+    <!-- Below Android 14 only, where a foreground service type is optional; see ModelDownloadService.kt. -->
+    <service
+        android:name="app.codictate.dictation.host.ModelDownloadForegroundService"
+        android:exported="false" />
+
     <!--
       The Codictate keyboard (ADR-0005): an input method inside the Host's process, which
       records and transcribes its Dictation turns itself while it is shown.

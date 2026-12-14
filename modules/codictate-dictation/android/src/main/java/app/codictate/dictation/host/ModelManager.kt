@@ -19,6 +19,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /** A failure whose message is the one to show, unchanged. */
 class HostException(message: String) : Exception(message)
@@ -30,7 +31,9 @@ class HostException(message: String) : Exception(message)
  *
  * Files live in the app's no-backup storage (`noBackupFilesDir/models/`), never shared
  * storage, and are kept out of Auto Backup. A download runs in the Host's process scope, so
- * it survives the JS screen that started it. It writes to `models/.partial/`, resumes from
+ * it survives the JS screen that started it, and [DownloadKeepAlive] holds the process with
+ * a progress notification while it runs, so it survives leaving the app too. It writes to
+ * `models/.partial/`, resumes from
  * there with an HTTP Range request (guarded by `If-Range` on the server's ETag, so an
  * unpinned `main` file that changed restarts rather than splicing two versions), checks the
  * size and sha256 where iOS pins them, and only then renames the file into place.
@@ -52,6 +55,8 @@ class ModelManager internal constructor(
 
   private val lock = Any()
   private val downloads = mutableMapOf<SpeechModel, Download>()
+  private val progress = ConcurrentHashMap<SpeechModel, Double>()
+  private val keepAlive = DownloadKeepAlive.get(context)
 
   // MARK: Reading
 
@@ -87,6 +92,9 @@ class ModelManager internal constructor(
 
   fun isDownloading(model: SpeechModel): Boolean = synchronized(lock) { downloads.containsKey(model) }
 
+  /** The last progress of a download in flight, so a screen opened mid-download shows it. */
+  fun downloadProgress(model: SpeechModel): Double? = if (isDownloading(model)) progress[model] ?: 0.0 else null
+
   // MARK: Downloading
 
   /**
@@ -106,6 +114,7 @@ class ModelManager internal constructor(
   /** Under [lock]. */
   private fun startDownload(model: SpeechModel): Download {
     val result = CompletableDeferred<String>()
+    var failure: String? = null
     val job = scope.launch(start = CoroutineStart.LAZY) {
       try {
         result.complete(runDownload(model))
@@ -115,7 +124,9 @@ class ModelManager internal constructor(
         // Answered here, never rethrown: an uncaught failure in the Host's scope would
         // crash the process.
         Log.w(TAG, "${model.id} download failed", error)
-        result.completeExceptionally(asHostException(model, error))
+        val answer = asHostException(model, error)
+        failure = answer.message
+        result.completeExceptionally(answer)
       }
     }
     val download = Download(job, result)
@@ -127,7 +138,7 @@ class ModelManager internal constructor(
       synchronized(lock) {
         if (downloads[model] === download) downloads.remove(model)
       }
-      Log.i(TAG, "${model.id} download ended (${cause?.message ?: "installed"})")
+      Log.i(TAG, "${model.id} download ended (${cause?.message ?: failure ?: "installed"})")
       events.emit { it.onModelDownloadEnded(model) }
       onInstallStateChange()
     }
@@ -160,22 +171,32 @@ class ModelManager internal constructor(
 
   private suspend fun runDownload(model: SpeechModel): String {
     val parts = missingParts(model)
-    val totalBytes = parts.sumOf { it.expectedBytes }.toDouble().coerceAtLeast(1.0)
-    val progress = ProgressReporter { fraction -> events.emit { it.onModelProgress(model, fraction) } }
-    progress.report(0.0, force = true)
-
-    var doneBytes = 0.0
-    for (part in parts) {
-      downloadFile(part) { fraction ->
-        progress.report((doneBytes + fraction * part.expectedBytes) / totalBytes)
-      }
-      doneBytes += part.expectedBytes
-      if (part.destination == weightsFile(model)) {
-        settings.recordVerifiedSha256(model, part.pinned?.sha256)
-        removeRetiredWeights(model)
-      }
+    val totalBytes = parts.sumOf { it.expectedBytes }
+    val key = "speech:${model.id}"
+    val reporter = ProgressReporter { fraction ->
+      progress[model] = fraction
+      keepAlive.progress(key, fraction)
+      events.emit { it.onModelProgress(model, fraction) }
     }
-    progress.report(1.0, force = true)
+    keepAlive.begin(key, model.label, totalBytes)
+    try {
+      reporter.report(0.0, force = true)
+      var doneBytes = 0.0
+      for (part in parts) {
+        downloadFile(part) { fraction ->
+          reporter.report((doneBytes + fraction * part.expectedBytes) / totalBytes.coerceAtLeast(1))
+        }
+        doneBytes += part.expectedBytes
+        if (part.destination == weightsFile(model)) {
+          settings.recordVerifiedSha256(model, part.pinned?.sha256)
+          removeRetiredWeights(model)
+        }
+      }
+      reporter.report(1.0, force = true)
+    } finally {
+      keepAlive.end(key)
+      progress.remove(model)
+    }
 
     return installedPath(model) ?: throw HostException("${model.label} download is incomplete.")
   }
@@ -219,15 +240,26 @@ class ModelManager internal constructor(
 
   /**
    * One pinned file that is not a Speech Model's (S1-mini, the Formatting Model), with the same
-   * resume, size and sha256 checks and install step. The caller keeps it single-flight.
+   * resume, size and sha256 checks, install step and keep-alive notification, which names it
+   * [title]. The caller keeps it single-flight.
    */
   internal suspend fun downloadPinnedFile(
     url: String,
     destination: File,
     pinned: PinnedFile,
+    title: String,
     onFraction: (Double) -> Unit,
   ) {
-    downloadFile(Part(url, destination, pinned, pinned.bytes), onFraction)
+    val key = "file:${destination.name}"
+    keepAlive.begin(key, title, pinned.bytes)
+    try {
+      downloadFile(Part(url, destination, pinned, pinned.bytes)) { fraction ->
+        keepAlive.progress(key, fraction)
+        onFraction(fraction)
+      }
+    } finally {
+      keepAlive.end(key)
+    }
   }
 
   /** Removes a [downloadPinnedFile] file and its partial download. */
