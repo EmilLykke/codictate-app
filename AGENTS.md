@@ -148,6 +148,17 @@ Architectural decisions and their rejected alternatives live in `docs/adr/`:
 | `0005-android-keyboard-runs-in-the-host.md` | On Android the keyboard runs inside the Host with one path; no Dictation AU, Warm or Cold path |
 | `0006-android-engines-built-in-house-one-so-per-engine.md` | Android engines are our own NDK builds, one isolated `.so` per engine with private ggml; ONNX Runtime from the Maven AAR |
 
+## Android
+
+Android is the same Expo app (ADR-0005, ADR-0006). All its native code lives in `modules/codictate-dictation/android/`: the Host in Kotlin under `host/` (usable without React Native), engines under `engine/`, JNI under `src/main/cpp/`. There is no `targets/` counterpart and `android/` is generated. Engines are our own NDK builds, one isolated `.so` per engine, fetched by `prebuild:android` from `vendor-*-android` prereleases (built by `scripts/build-*-android.sh`, pinned in `scripts/vendor-manifest.ts`). Android's Whisper uses q8_0 files where iOS uses q5_1.
+
+```bash
+export ANDROID_HOME=$HOME/Library/Android/sdk
+bun run prebuild:android                         # fetch engine libraries, recreate android/
+cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+adb install -r app/build/outputs/apk/release/app-release.apk   # JS bundled, no Metro needed
+```
+
 ## Linting / type checking
 
 ```bash

@@ -51,7 +51,7 @@ class WhisperEngine(private val modelPath: String) : TranscriptionEngine {
             val language = WhisperLanguages.whisperCode(languageId)
             val started = SystemClock.elapsedRealtime()
             val bytes = abortingOnCancel(running) {
-                CrispAsrNative.whisperTranscribe(running, wavPath, language, CRISPASR_THREADS)
+                CrispAsrNative.whisperTranscribe(running, wavPath, language, ENGINE_THREADS)
             }
             Log.i(TAG, "[Whisper] transcribed in ${SystemClock.elapsedRealtime() - started} ms ($language)")
             val text = String(bytes, Charsets.UTF_8)

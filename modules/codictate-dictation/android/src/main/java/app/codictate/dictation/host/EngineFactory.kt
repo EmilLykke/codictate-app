@@ -4,6 +4,7 @@ import app.codictate.dictation.SpeechEngine
 import app.codictate.dictation.SpeechModel
 import app.codictate.dictation.engine.CohereEngine
 import app.codictate.dictation.engine.CohereTranscribeEngine
+import app.codictate.dictation.engine.ParakeetCppEngine
 import app.codictate.dictation.engine.TranscriptionEngine
 import app.codictate.dictation.engine.WhisperEngine
 
@@ -25,6 +26,11 @@ internal object EngineFactory {
     SpeechEngine.COHERE to EngineProvider { path -> CohereEngine(path) },
     // Cohere Transcribe 2 Nano, on crispasr's cohere_v2 backend.
     SpeechEngine.COHERE_TRANSCRIBE to EngineProvider { path -> CohereTranscribeEngine(path) },
+    // Parakeet V3 and Fluid Speech Pro, on parakeet.cpp.
+    SpeechEngine.PARAKEET to EngineProvider { path -> ParakeetCppEngine(SpeechEngine.PARAKEET, path) },
+    // The Danish ekko, on parakeet.cpp. Its Raw Transcript is lowercase and unpunctuated;
+    // Punctuation Restoration runs after the engine.
+    SpeechEngine.EKKO to EngineProvider { path -> ParakeetCppEngine(SpeechEngine.EKKO, path) },
   )
 
   fun supports(model: SpeechModel): Boolean = providers.containsKey(model.engine)

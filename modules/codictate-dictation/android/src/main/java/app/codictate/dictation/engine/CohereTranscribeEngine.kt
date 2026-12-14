@@ -82,7 +82,7 @@ class CohereTranscribeEngine(private val modelPath: String) : TranscriptionEngin
         }
         val started = SystemClock.elapsedRealtime()
         val loaded = try {
-            CohereV2Native.load(modelPath, CRISPASR_THREADS)
+            CohereV2Native.load(modelPath, ENGINE_THREADS)
         } catch (error: LinkageError) {
             Log.e(TAG, "[CohereV2] crispasr failed to load", error)
             throw IllegalStateException("Could not load the speech engine.", error)

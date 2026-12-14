@@ -1,0 +1,58 @@
+diff --git a/include/parakeet_capi.h b/include/parakeet_capi.h
+index 4539b7a..9e261e1 100644
+--- a/include/parakeet_capi.h
++++ b/include/parakeet_capi.h
+@@ -593,6 +593,20 @@ const char* parakeet_capi_last_error(parakeet_ctx* ctx);
+ // returning NULL (or non-zero) on failure.
+ int parakeet_capi_set_concurrency(parakeet_ctx* ctx, int backends, int threads_each);
+ 
++// Codictate (Android): the compute-thread count of the process-wide backend, as
++// the CLI's --threads sets it, for every context that has no
++// parakeet_capi_set_concurrency pool. Takes effect from the next graph
++// computation; call it while no request is running. <= 0 clears the override,
++// so a backend created afterwards gets the default (8); one already running
++// keeps its count.
++void parakeet_capi_set_threads(int n_threads);
++
++// Codictate (Android): frees the process-wide compute backend and the graph
++// buffers it keeps between calls, which parakeet_capi_free leaves behind (they
++// grow with the longest clip transcribed). Call it only when no context exists
++// and no call is running; the next load or transcription creates it again.
++void parakeet_capi_release_backend(void);
++
+ // ---------------------------------------------------------------------------
+ // Speaker diarization (nvidia/Nemotron-3-Diarization and compatible Sortformer
+ // models), ABI v7.
+diff --git a/src/parakeet_capi.cpp b/src/parakeet_capi.cpp
+index 30a9454..c9b9046 100644
+--- a/src/parakeet_capi.cpp
++++ b/src/parakeet_capi.cpp
+@@ -17,6 +17,7 @@
+ #include "speaker_registry.hpp"   // pk::SpeakerRegistry
+ #include "audio_io.hpp"   // pk::resample_linear
+ #include "common.hpp"     // pk::write_file_atomic
++#include "ggml_graph.hpp" // pk::set_num_threads, pk::shutdown_backend
+ 
+ #include "transcription.hpp"  // pk::Transcription, pk::Word
+ #include "transcription_json.hpp"
+@@ -1442,6 +1443,14 @@ extern "C" const char* parakeet_capi_last_error(parakeet_ctx* ctx) {
+     return ctx->last_error.read();
+ }
+ 
++extern "C" void parakeet_capi_set_threads(int n_threads) {
++    pk::set_num_threads(n_threads > 0 ? n_threads : 0);
++}
++
++extern "C" void parakeet_capi_release_backend(void) {
++    pk::shutdown_backend();
++}
++
+ extern "C" int parakeet_capi_set_concurrency(parakeet_ctx* ctx, int backends,
+                                              int threads_each) {
+     if (!ctx) return 0;
+diff --git a/third_party/ggml b/third_party/ggml
+--- a/third_party/ggml
++++ b/third_party/ggml
+@@ -1 +1 @@
+-Subproject commit e705c5fed490514458bdd2eaddc43bd098fcce9b
++Subproject commit e705c5fed490514458bdd2eaddc43bd098fcce9b-dirty

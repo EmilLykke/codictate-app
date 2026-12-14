@@ -5,6 +5,17 @@ import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 
 /**
+ * A cohere or cohere_v2 transcript's UTF-8 bytes as text, or "" (no speech) when they are not
+ * valid UTF-8: iOS builds it with -[NSString stringWithUTF8String:], which yields nil there.
+ */
+internal fun decodeStrictUtf8(bytes: ByteArray, logPrefix: String): String = try {
+    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+} catch (error: CharacterCodingException) {
+    Log.w("CrispAsr", "$logPrefix transcript is not valid UTF-8")
+    ""
+}
+
+/**
  * The JNI surface of crispasr's whisper backend. crispasr is the ASR Harness behind Whisper,
  * hviske ([CohereNative]) and Cohere Transcribe 2 Nano ([CohereV2Native]). `libcodictate_crispasr.so` is our NDK build of crispasr with
  * ggml linked in privately (docs/adr/0006); `libcodictate_crispasr_jni.so` is the thin
@@ -17,30 +28,6 @@ import java.nio.charset.CharacterCodingException
  * time, except [whisperAbort], which may come from any thread. Use the engines, not this
  * object, from the Host.
  */
-/**
- * The thread count every crispasr engine decodes with: all cores but two, between 4 (iOS's
- * WhisperBridge.mm count, or every core of a smaller phone) and 8. On the moto g06 power
- * (2x A75 + 6x A55) 6 threads are 25-30% faster than 4. 8 were a little faster again on an
- * idle phone, but ggml's threads wait for each other at every step, so with any other app
- * busy a decode at 8 took 5-7x longer; two spare cores keep that from happening.
- *
- * Top level, not in [CrispAsrNative], so reading it loads no library.
- */
-internal val CRISPASR_THREADS: Int = Runtime.getRuntime().availableProcessors().let { cores ->
-    (cores - 2).coerceIn(minOf(cores, 4), 8)
-}
-
-/**
- * A cohere or cohere_v2 transcript's UTF-8 bytes as text, or "" (no speech) when they are not
- * valid UTF-8: iOS builds it with -[NSString stringWithUTF8String:], which yields nil there.
- */
-internal fun decodeStrictUtf8(bytes: ByteArray, logPrefix: String): String = try {
-    Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-} catch (error: CharacterCodingException) {
-    Log.w("CrispAsr", "$logPrefix transcript is not valid UTF-8")
-    ""
-}
-
 internal object CrispAsrNative {
     init {
         System.loadLibrary("codictate_crispasr")

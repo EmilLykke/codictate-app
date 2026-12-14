@@ -232,3 +232,44 @@ export const CRISPASR_ANDROID_INCLUDE_DIR = `${ANDROID_VENDOR_DIR}/include/crisp
  */
 export const CRISPASR_ANDROID_VENDOR_VERSION_STAMP = `${ANDROID_VENDOR_DIR}/.crispasr-version`;
 export const CRISPASR_ANDROID_STAMP = `${CRISPASR_VERSION} ${CRISPASR_ANDROID_ARCHIVE.sha256}`;
+
+// parakeet.cpp on Android is our own NDK build too (docs/adr/0006): one
+// self-contained `libcodictate_parakeet.so` per ABI with ggml and libc++ linked
+// in privately, exporting only `parakeet_capi_*`. scripts/build-parakeet-android.sh
+// builds it from the same tag and commit as iOS (PARAKEET_VERSION) with two
+// patches of ours, pinned below: the iOS mmap patch (ADR-0004; on the CPU the
+// mapped GGUF is the weight buffer) and two C API calls,
+// `parakeet_capi_set_threads` (the CLI's --threads) and
+// `parakeet_capi_release_backend` (frees the graph buffers the process-wide
+// backend keeps after the last model is freed). scripts/fetch-parakeet-android.ts extracts the zip
+// into vendors/android/ beside crispasr's library.
+// To bump: change the tag and commits in the build script (or a patch), run
+// it, upload the zip (and the unstripped .so.gz) to a new
+// `vendor-parakeet.cpp-android-<tag>-r<n>` prerelease, then update these pins.
+
+/**
+ * sha256 of third-party/parakeet.cpp/0001-mmap-weights-zero-copy-metal.patch.
+ * build-parakeet-android.sh reads this line and refuses any other patch.
+ */
+export const PARAKEET_ANDROID_MMAP_PATCH_SHA256 =
+  "e403b4e41cae64a85c7904ff8090e98555915646fddf6e4e9ab22911ef460172";
+
+/**
+ * sha256 of third-party/parakeet.cpp/0002-capi-threads-and-backend-release.patch, read
+ * the same way.
+ */
+export const PARAKEET_ANDROID_CAPI_PATCH_SHA256 =
+  "6f9de45b31a85c56ed3543abb72db3d4fcc74ade7ec3beddfc6a01b324adef6f";
+
+export const PARAKEET_ANDROID_RELEASE_TAG = `vendor-parakeet.cpp-android-${PARAKEET_VERSION}-r1`;
+export const PARAKEET_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${PARAKEET_ANDROID_RELEASE_TAG}`;
+export const PARAKEET_ANDROID_ARCHIVE: VendorArchive = {
+  asset: `parakeet-${PARAKEET_VERSION}-android-arm64-v8a.zip`,
+  sha256: "916f9c07e4a506f59fa8bf0e668a6ed55c9ae64693c9b088be421e818b0c1381",
+};
+export const PARAKEET_ANDROID_LIBRARY = "libcodictate_parakeet.so";
+/** The header the JNI includes, under `vendors/android/include/parakeet/`. */
+export const PARAKEET_ANDROID_HEADERS = ["parakeet_capi.h"] as const;
+export const PARAKEET_ANDROID_INCLUDE_DIR = `${ANDROID_VENDOR_DIR}/include/parakeet`;
+export const PARAKEET_ANDROID_VENDOR_VERSION_STAMP = `${ANDROID_VENDOR_DIR}/.parakeet-version`;
+export const PARAKEET_ANDROID_STAMP = `${PARAKEET_VERSION} ${PARAKEET_ANDROID_ARCHIVE.sha256}`;
