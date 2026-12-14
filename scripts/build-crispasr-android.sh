@@ -2,14 +2,20 @@
 #
 # Build libcodictate_crispasr.so, the Android ASR Harness that Whisper base
 # (and later hviske and Cohere Transcribe 2 Nano) run on, from the pinned
-# crispasr tag, and zip it for upload as a release asset.
+# crispasr tag with our patch applied, and zip it for upload as a release asset.
 #
 # Upstream's Android prebuilt is aligned to 4 KB pages, lacks dotprod and needs
 # a libomp.so it does not ship, so we build our own (docs/adr/0006). This script
 # is not part of the app build: the zip is uploaded once to the
-# `vendor-crispasr-android-<tag>` prerelease on EmilLykke/codictate-app, pinned
-# by sha256 in scripts/vendor-manifest.ts and fetched by
+# `vendor-crispasr-android-<tag>-r<n>` prerelease on EmilLykke/codictate-app,
+# pinned by sha256 in scripts/vendor-manifest.ts and fetched by
 # scripts/fetch-crispasr-android.ts like every other vendored binary.
+#
+# Our patch (third-party/crispasr/0001-reuse-language-detection-encode.patch):
+# with language auto, whisper_full encodes the first 30 s window twice, once to
+# detect the language and once to transcribe it; the patch reuses the first
+# encode. Its sha256 is pinned in vendor-manifest.ts too, so an edited patch
+# fails the build until the pin (and the release) move with it.
 #
 # What it produces (inside the zip):
 #   arm64-v8a/libcodictate_crispasr.so   stripped, the one the app ships
@@ -49,6 +55,11 @@ ANDROID_PLATFORM="android-24"
 ABI="arm64-v8a"
 # ADR-0006: dotprod, no OpenMP, CPU only. Cortex-A53 phones need a plain
 # armv8-a variant before a public release.
+# Measured and left out (Whisper base on a moto g06 power, Helio G85, 2026-12):
+# +fp16 gave identical transcripts at the same speed with q5_1 and q8_0, and
+# GGML_CPU_KLEIDIAI=ON does nothing for q5_1 (no q5 kernels) and made q8_0's
+# encoder 3-6% faster for twice the load time and different transcripts.
+# Re-measure KleidiAI when a q4_0, q4_K or q8_0 Speech Model ships.
 CPU_ARCH="armv8.2-a+dotprod"
 LIB_NAME="codictate_crispasr"
 
@@ -93,6 +104,24 @@ actual_c2pa="$(git -C "$SRC_DIR/third_party/c2pa-audio" rev-parse HEAD)"
 [[ "$actual_c2pa" == "$C2PA_AUDIO_COMMIT" ]] \
   || fail "c2pa-audio submodule is at $actual_c2pa, expected $C2PA_AUDIO_COMMIT"
 log "crispasr $CRISPASR_COMMIT, ggml $GGML_COMMIT, c2pa-audio $C2PA_AUDIO_COMMIT"
+
+# Applied idempotently on a reused work dir; an older version of the patch
+# there fails to apply, so delete the work dir after changing it.
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PATCH="$REPO_ROOT/third-party/crispasr/0001-reuse-language-detection-encode.patch"
+# The value is on the line after the name (Prettier wraps it).
+PATCH_SHA256="$(grep -A1 '^export const CRISPASR_ANDROID_PATCH_SHA256 =' "$REPO_ROOT/scripts/vendor-manifest.ts" \
+  | grep -oE '"[0-9a-f]{64}"' | tr -d '"' || true)"
+[[ -n "$PATCH_SHA256" ]] || fail "no CRISPASR_ANDROID_PATCH_SHA256 in scripts/vendor-manifest.ts"
+actual_patch="$(shasum -a 256 "$PATCH" | awk '{print $1}')"
+[[ "$actual_patch" == "$PATCH_SHA256" ]] \
+  || fail "$(basename "$PATCH") has sha256 $actual_patch, vendor-manifest.ts pins $PATCH_SHA256"
+if git -C "$SRC_DIR" apply --reverse --check "$PATCH" 2> /dev/null; then
+  log "patch $(basename "$PATCH") already applied"
+else
+  git -C "$SRC_DIR" apply "$PATCH" || fail "$(basename "$PATCH") does not apply to $CRISPASR_TAG"
+  log "applied $(basename "$PATCH")"
+fi
 
 # Reproducible: timestamps from the tagged commit, no absolute paths in the binary.
 SOURCE_DATE_EPOCH="$(git -C "$SRC_DIR" log -1 --format=%ct)"

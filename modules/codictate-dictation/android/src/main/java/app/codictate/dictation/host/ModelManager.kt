@@ -172,6 +172,7 @@ class ModelManager internal constructor(
       doneBytes += part.expectedBytes
       if (part.destination == weightsFile(model)) {
         settings.recordVerifiedSha256(model, part.pinned?.sha256)
+        removeRetiredWeights(model)
       }
     }
     progress.report(1.0, force = true)
@@ -316,6 +317,30 @@ class ModelManager internal constructor(
   // MARK: Deleting
 
   /**
+   * Deletes the [SpeechModel.retiredFilenames] of every Speech Model whose current weights
+   * are installed, so a phone never keeps both. Runs at launch ([CodictateHost]) and after
+   * each download. A retired file whose replacement is not installed yet stays until it is,
+   * but it never counts as installed.
+   */
+  fun removeRetiredWeights() {
+    for (model in SpeechModel.entries) removeRetiredWeights(model)
+  }
+
+  private fun removeRetiredWeights(model: SpeechModel) {
+    if (model.retiredFilenames.isEmpty() || !weightsArePresent(model)) return
+    deleteRetiredWeights(model)
+  }
+
+  private fun deleteRetiredWeights(model: SpeechModel) {
+    for (name in model.retiredFilenames) {
+      val file = File(modelsDirectory, name)
+      if (file.exists() && file.delete()) Log.i(TAG, "Deleted retired $name")
+      File(partialDirectory, "$name.part").delete()
+      File(partialDirectory, "$name.etag").delete()
+    }
+  }
+
+  /**
    * Removes a Speech Model's files, its partial download and its verified-sha256 record. A
    * download in flight for it is cancelled and its waiters are answered "X was deleted.".
    * Deleting ekko removes ekko-pnc too, as on iOS. The caller releases any engine first
@@ -330,6 +355,7 @@ class ModelManager internal constructor(
     weightsFile(model).delete()
     File(partialDirectory, "${model.filename}.part").delete()
     File(partialDirectory, "${model.filename}.etag").delete()
+    deleteRetiredWeights(model)
     if (model == SpeechModel.EKKO) {
       punctuationModelDirectory.deleteRecursively()
       for (file in PunctuationModel.runtimeFiles) {

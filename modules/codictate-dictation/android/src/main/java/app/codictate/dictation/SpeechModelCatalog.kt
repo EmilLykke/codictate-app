@@ -29,6 +29,11 @@ enum class SpeechModel(
   val pinnedFile: PinnedFile?,
   /** Sanity floor for "these are real weights, not a truncated file or an error page". */
   private val unpinnedMinBytes: Long = 0,
+  /**
+   * Weights this Speech Model shipped as before, in the same models folder. Never loaded:
+   * the Host deletes them once [filename] is installed (`ModelManager.removeRetiredWeights`).
+   */
+  val retiredFilenames: List<String> = emptyList(),
 ) {
   PARAKEET(
     "parakeet", "Parakeet V3", SpeechEngine.PARAKEET, null, true,
@@ -51,17 +56,23 @@ enum class SpeechModel(
     "https://huggingface.co/cstr/cohere-transcribe-2.0-nano-GGUF/resolve/9a191d6b52e9f34aeb69411cb801c0ec4931f857/cohere-transcribe-2-nano-q4_k.gguf",
     PinnedFile(283_641_920, "8371a9b6f043166d2775094de78bf070f949959abb5739be247c5300b8deb3b6"),
   ),
+  // Android runs Whisper base as q8_0, not iOS's q5_1: on a phone CPU (moto g06 power,
+  // 2026-12) it transcribes 1.5-1.9x faster at the same English WER, for 82 MB instead of
+  // 60. Pinned to ggerganov/whisper.cpp's commit and sha256, since iOS pins neither. A phone
+  // that had the q5_1 file downloads q8_0 again; the q5_1 file goes once q8_0 is installed.
   BASE(
-    "base", "Base (Q5_1)", SpeechEngine.WHISPER, null, false,
-    "ggml-base-q5_1.bin",
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
-    null, 50L * 1024 * 1024,
+    "base", "Base (Q8_0)", SpeechEngine.WHISPER, null, false,
+    "ggml-base-q8_0.bin",
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/$WHISPER_CPP_REVISION/ggml-base-q8_0.bin",
+    PinnedFile(81_768_585, "c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9"),
+    retiredFilenames = listOf("ggml-base-q5_1.bin"),
   ),
   BASE_EN(
-    "base_en", "Base.en (Q5_1)", SpeechEngine.WHISPER, listOf("en"), false,
-    "ggml-base.en-q5_1.bin",
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin",
-    null, 50L * 1024 * 1024,
+    "base_en", "Base.en (Q8_0)", SpeechEngine.WHISPER, listOf("en"), false,
+    "ggml-base.en-q8_0.bin",
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/$WHISPER_CPP_REVISION/ggml-base.en-q8_0.bin",
+    PinnedFile(81_781_811, "a4d4a0768075e13cfd7e19df3ae2dbc4a68d37d36a7dad45e8410c9a34f8c87e"),
+    retiredFilenames = listOf("ggml-base.en-q5_1.bin"),
   ),
   HVISKE(
     "hviske", "Hviske V5 Tiny Q5", SpeechEngine.COHERE, listOf("da"), false,
@@ -176,6 +187,9 @@ object PunctuationModel {
     File("config.json", PinnedFile(1_062, "dc655c46f69eeb15dd43786ad58fb5862cc794b36cc9d2c426ab5bc4b01f23ca")),
   )
 }
+
+/** ggerganov/whisper.cpp on Hugging Face, the commit Whisper base's q8_0 files are pinned at. */
+private const val WHISPER_CPP_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1"
 
 /** Cohere Transcribe's 14 languages as picker ids (both Mandarin rows are its `zh`). */
 private val COHERE_TRANSCRIBE_LANGUAGES =

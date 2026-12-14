@@ -1,4 +1,5 @@
 import type { ModelVariant } from 'codictate-dictation'
+import { Platform } from 'react-native'
 
 /**
  * The Speech Model table: one row per set of weights the user can select, with
@@ -61,6 +62,16 @@ const COHERE_TRANSCRIBE_LANGUAGE_IDS = [
   'zh-tw',
 ] as const
 
+/**
+ * Whisper base's quantization: Android runs q8_0 (81,768,585 bytes, faster on a
+ * phone CPU at the same English WER), iOS q5_1. Keep in step with
+ * `SpeechModelCatalog.kt` and `SpeechModelCatalog.swift`.
+ */
+const WHISPER_BASE =
+  Platform.OS === 'android'
+    ? { quantization: 'Q8_0', sizeMb: '82' }
+    : { quantization: 'Q5_1', sizeMb: '57' }
+
 export const SPEECH_MODELS: readonly SpeechModel[] = [
   {
     // NVIDIA's original Parakeet TDT 0.6B v3, from Codictate's mirror as a q4_k GGUF
@@ -103,22 +114,21 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
   },
   {
     variant: 'base',
-    label: 'Base (Q5_1)',
-    meta: 'Whisper · ~57 MB',
-    sizeMb: '57',
+    label: `Base (${WHISPER_BASE.quantization})`,
+    meta: `Whisper · ~${WHISPER_BASE.sizeMb} MB`,
+    sizeMb: WHISPER_BASE.sizeMb,
     description: 'Default model.',
     acceptedLanguageIds: null,
     lockNote: null,
   },
   {
     variant: 'base_en',
-    label: 'Base.en (Q5_1)',
-    meta: 'Whisper · ~57 MB',
-    sizeMb: '57',
+    label: `Base.en (${WHISPER_BASE.quantization})`,
+    meta: `Whisper · ~${WHISPER_BASE.sizeMb} MB`,
+    sizeMb: WHISPER_BASE.sizeMb,
     description: 'Good for English only.',
     acceptedLanguageIds: ['en'],
-    lockNote:
-      'Base.en (Q5_1) transcribes English only. Auto-detect runs as English.',
+    lockNote: `Base.en (${WHISPER_BASE.quantization}) transcribes English only. Auto-detect runs as English.`,
   },
   {
     variant: 'hviske',

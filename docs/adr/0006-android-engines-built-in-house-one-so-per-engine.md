@@ -15,3 +15,4 @@ On Android we build crispasr (v0.8.57), parakeet.cpp (with our mmap patch) and l
 - Libraries link with `-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384`, target `armv8.2-a+dotprod`, build without OpenMP, and are built for `arm64-v8a` only. CPU only: Vulkan is a separate, measured experiment.
 - Phones without dotprod (Cortex-A53) would crash. A plain `armv8-a` build of each engine, chosen at load time, must be added before any public release.
 - The cohere and cohere_v2 backends have never been validated on Android, so each Speech Model is checked on a real phone.
+- Android's crispasr carries one patch of ours (`third-party/crispasr/0001-reuse-language-detection-encode.patch`): with language `auto`, whisper reuses the language detection's encode of the first window instead of encoding it twice, with identical transcripts. iOS still runs the unchanged upstream binary.

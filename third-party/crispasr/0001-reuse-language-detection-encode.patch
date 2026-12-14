@@ -1,0 +1,56 @@
+Reuse the language detection encode for the first window.
+
+With language "auto", whisper_full_with_state runs whisper_lang_auto_detect,
+which encodes the first 30 s window, then the main loop encodes the same window
+again before decoding it. The second encode is skipped when it would see the
+same input (seek 0, same audio_ctx): kv_cross still holds the detection's
+encoder output, and nothing between the two writes to it. Transcripts are
+identical; an auto Dictation saves one encoder pass (about half its time for a
+clip under 30 s on a phone CPU). Codictate carries this on Android only
+(scripts/build-crispasr-android.sh, docs/adr/0006). Against v0.8.57.
+
+diff --git a/src/crispasr.cpp b/src/crispasr.cpp
+index 1f12fd9..ee216e8 100644
+--- a/src/crispasr.cpp
++++ b/src/crispasr.cpp
+@@ -8038,11 +8038,19 @@ int whisper_full_with_state(struct whisper_context* ctx, struct whisper_state* s
+         }
+     }
+ 
++    // Language detection encodes the window at mel offset 0 into kv_cross, and
++    // nothing before the main loop overwrites it, so the loop's first encode
++    // reuses it when that window is the same one: seek 0 with the same
++    // audio_ctx (state->exp_n_audio_ctx is only set further down).
++    bool reuse_detect_encode = false;
++    const int detect_audio_ctx = state->exp_n_audio_ctx;
++
+     // auto-detect language if not specified
+     if (params.language == nullptr || strlen(params.language) == 0 || strcmp(params.language, "auto") == 0 ||
+         params.detect_language) {
+         std::vector<float> probs(whisper_lang_max_id() + 1, 0.0f);
+ 
++        reuse_detect_encode = true;
+         const auto lang_id = whisper_lang_auto_detect_with_state(ctx, state, 0, params.n_threads, probs.data());
+         if (lang_id < 0) {
+             CRISPASR_LOG_ERROR("%s: failed to auto-detect language\n", __func__);
+@@ -8302,9 +8310,17 @@ int whisper_full_with_state(struct whisper_context* ctx, struct whisper_state* s
+             }
+         }
+ 
+-        // encode audio features starting at offset seek
+-        if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback,
+-                                     params.abort_callback_user_data)) {
++        // encode audio features starting at offset seek, unless language
++        // detection already encoded this window (see reuse_detect_encode)
++        const bool reuse_encode = reuse_detect_encode && seek == 0 && state->exp_n_audio_ctx == detect_audio_ctx;
++        reuse_detect_encode = false;
++        if (reuse_encode) {
++            if (params.abort_callback && params.abort_callback(params.abort_callback_user_data)) {
++                CRISPASR_LOG_ERROR("%s: failed to encode\n", __func__);
++                return -6;
++            }
++        } else if (!whisper_encode_internal(*ctx, *state, seek, params.n_threads, params.abort_callback,
++                                            params.abort_callback_user_data)) {
+             CRISPASR_LOG_ERROR("%s: failed to encode\n", __func__);
+             return -6;
+         }

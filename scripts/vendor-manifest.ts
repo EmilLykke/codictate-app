@@ -186,20 +186,32 @@ export const ONNXRUNTIME_VENDOR_VERSION_STAMP = `${ONNXRUNTIME_VENDOR_DIR}/.vers
 // vendor-scoped prerelease of this repo and scripts/fetch-crispasr-android.ts
 // extracts it into vendors/android/, where the Expo module's CMakeLists
 // (modules/codictate-dictation/android/src/main/cpp/) imports it.
-// To bump: change the tag and commits in the build script, run it, upload the
-// zip (and the unstripped .so.gz) to a new
-// `vendor-crispasr-android-<tag>[-<suffix>]` prerelease, then update these pins.
+// The build applies our patch (third-party/crispasr/, pinned below): with
+// language auto, whisper_full reuses the language detection's encode of the
+// first window instead of encoding it twice.
+// To bump: change the tag and commits in the build script (or the patch), run
+// it, upload the zip (and the unstripped .so.gz) to a new
+// `vendor-crispasr-android-<tag>-r<n>` prerelease, then update these pins. The
+// release tag's -r<n> moves whenever the same upstream tag is rebuilt
+// differently; old releases stay up.
 
 /** The only ABI built; ADR-0006. Matches the module's `abiFilters`. */
 export const ANDROID_ABIS = ["arm64-v8a"] as const;
 
 export const ANDROID_VENDOR_DIR = "vendors/android";
 
-export const CRISPASR_ANDROID_RELEASE_TAG = `vendor-crispasr-android-${CRISPASR_VERSION}`;
+/**
+ * sha256 of third-party/crispasr/0001-reuse-language-detection-encode.patch.
+ * build-crispasr-android.sh reads this line and refuses any other patch.
+ */
+export const CRISPASR_ANDROID_PATCH_SHA256 =
+  "46a61862c559f4b61950e2d0b4640a8f7fe4ea46ae0b5112b69ac6d17f236f1f";
+
+export const CRISPASR_ANDROID_RELEASE_TAG = `vendor-crispasr-android-${CRISPASR_VERSION}-r2`;
 export const CRISPASR_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${CRISPASR_ANDROID_RELEASE_TAG}`;
 export const CRISPASR_ANDROID_ARCHIVE: VendorArchive = {
   asset: `crispasr-${CRISPASR_VERSION}-android-arm64-v8a.zip`,
-  sha256: "521d2b75bc375ccfca9f6586b732b7e591c59cf03dae49c6229988319d59fefd",
+  sha256: "c85e0cf7754f42556a0525a44aeebc63d985cc355fbf18623f32413c68fdb227",
 };
 export const CRISPASR_ANDROID_LIBRARY = "libcodictate_crispasr.so";
 /** The headers the JNI includes, under `vendors/android/include/crispasr/`. */

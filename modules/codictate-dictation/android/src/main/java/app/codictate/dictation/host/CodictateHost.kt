@@ -10,6 +10,7 @@ import app.codictate.dictation.SpeechModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The Host: this app's process, which owns every Speech Model download, Dictation
@@ -38,6 +39,7 @@ class CodictateHost private constructor(context: Context) {
     models.onInstallStateChange = { readiness.publish() }
     observeProcess(context)
     readiness.publish()
+    scope.launch { models.removeRetiredWeights() }
   }
 
   // MARK: Settings that change Dictation Readiness
