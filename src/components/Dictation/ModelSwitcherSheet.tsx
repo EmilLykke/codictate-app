@@ -31,7 +31,12 @@ export function ModelSwitcherSheet({ visible, onClose, management }: Props) {
       <View
         style={[
           styles.container,
-          { paddingTop: 16, paddingBottom: Math.max(insets.bottom, 16) },
+          {
+            // A page sheet is full screen on Android, under the status bar.
+            paddingTop:
+              process.env.EXPO_OS === 'android' ? insets.top + 16 : 16,
+            paddingBottom: Math.max(insets.bottom, 16),
+          },
         ]}
       >
         <View style={styles.header}>
