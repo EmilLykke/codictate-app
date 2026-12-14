@@ -38,7 +38,7 @@ data class DictationSnapshot(
 /**
  * Runs Dictation turns: start, record, stop, transcribe, deliver. The port of the in-app
  * parts of `KeyboardHostRecorder.swift` (no Warm or Cold path, listen session or Live
- * Activity: ADR-0005). The keyboard will drive the same object.
+ * Activity: ADR-0005). The keyboard (`keyboard/CodictateKeyboardService.kt`) drives the same object.
  *
  * Every state change runs on the main thread. The turn's state lives here, in memory: the
  * Host is this process, so there is no App Group to hand it across, and a new process starts
@@ -107,6 +107,20 @@ class HostRecorder internal constructor(
     if ((source ?: DictationSource.HOST) != DictationSource.HOST) return@locked null
     resetToIdle()
     text
+  }
+
+  /** The live input level while recording ([WavRecorder.levels]), empty otherwise. Any thread. */
+  fun inputLevels(): FloatArray = locked { recorder?.levels() } ?: FloatArray(0)
+
+  /**
+   * Returns a delivered or failed turn of [source] to idle once its owner (the keyboard) has
+   * shown it, so the app's foreground flush (`getState`) never reports another entry point's
+   * turn as its own.
+   */
+  fun acknowledge(source: String): Unit = locked {
+    if ((phase == DictationPhase.READY || phase == DictationPhase.FAILED) && this.source == source) {
+      resetToIdle()
+    }
   }
 
   fun acknowledgeError(): Unit = locked {
@@ -282,8 +296,9 @@ class HostRecorder internal constructor(
     phase = DictationPhase.FAILED
     error = message
     transcript = null
-    events.emit { it.onDictationFailed(message) }
-    events.emit { it.onDictationStateChange(DictationPhase.FAILED.id, message) }
+    val turnSource = source
+    events.emit { it.onDictationFailed(message, turnSource) }
+    events.emit { it.onDictationStateChange(DictationPhase.FAILED.id, message, turnSource) }
     Log.w(TAG, "Failed: $message")
   }
 
@@ -294,7 +309,8 @@ class HostRecorder internal constructor(
   }
 
   private fun notifyPhase(phase: DictationPhase) {
-    events.emit { it.onDictationStateChange(phase.id, null) }
+    val turnSource = source
+    events.emit { it.onDictationStateChange(phase.id, null, turnSource) }
   }
 
   /** Keeps the last turn's WAV for inspection until the next turn starts. */

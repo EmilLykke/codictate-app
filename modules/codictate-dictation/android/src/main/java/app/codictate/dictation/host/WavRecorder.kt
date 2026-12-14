@@ -25,6 +25,9 @@ class WavRecorder(private val file: File) {
   @Volatile private var running = false
   @Volatile private var dataBytes = 0L
   @Volatile private var failure: String? = null
+  /** RMS of the last [LEVEL_SLOTS] reads (40 ms each), oldest first, linear 0...1. */
+  private val levels = FloatArray(LEVEL_SLOTS)
+  private var levelCursor = 0
 
   /** Starts capturing. Returns null on success, or the message to show. Needs RECORD_AUDIO. */
   @SuppressLint("MissingPermission")
@@ -81,6 +84,14 @@ class WavRecorder(private val file: File) {
     return dataBytes
   }
 
+  /**
+   * The recent input level, one linear RMS (0...1) per 40 ms slice, oldest first: what the
+   * keyboard's Dictate button draws as its level bars. Any thread.
+   */
+  fun levels(): FloatArray = synchronized(levels) {
+    FloatArray(LEVEL_SLOTS) { levels[(levelCursor + it) % LEVEL_SLOTS] }
+  }
+
   /** Stops and deletes the file. */
   fun discard() {
     finish()
@@ -100,7 +111,9 @@ class WavRecorder(private val file: File) {
   }
 
   private fun capture(audio: AudioRecord, output: RandomAccessFile, bufferBytes: Int) {
-    val buffer = ByteArray(bufferBytes)
+    // Reads in 40 ms slices (the AudioRecord buffer stays [bufferBytes]), so the level the
+    // keyboard draws follows speech closely.
+    val buffer = ByteArray(minOf(bufferBytes, LEVEL_SLICE_BYTES))
     try {
       output.use { out ->
         while (running) {
@@ -108,6 +121,7 @@ class WavRecorder(private val file: File) {
           if (count > 0) {
             out.write(buffer, 0, count)
             dataBytes += count
+            recordLevel(buffer, count)
           } else if (count < 0) {
             if (running) failure = "Microphone recording failed (error $count)."
             break
@@ -120,6 +134,22 @@ class WavRecorder(private val file: File) {
     } catch (error: Exception) {
       Log.e(TAG, "Recording failed", error)
       failure = "Microphone recording failed: ${error.message}"
+    }
+  }
+
+  private fun recordLevel(buffer: ByteArray, count: Int) {
+    var sum = 0.0
+    val samples = count / BYTES_PER_SAMPLE
+    if (samples == 0) return
+    for (index in 0 until samples) {
+      val low = buffer[index * 2].toInt() and 0xFF
+      val sample = ((buffer[index * 2 + 1].toInt() shl 8) or low).toShort() / 32768.0
+      sum += sample * sample
+    }
+    val rms = Math.sqrt(sum / samples).toFloat()
+    synchronized(levels) {
+      levels[levelCursor] = rms
+      levelCursor = (levelCursor + 1) % LEVEL_SLOTS
     }
   }
 
@@ -143,6 +173,9 @@ class WavRecorder(private val file: File) {
     private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
     private const val BYTES_PER_SAMPLE = 2
     private const val JOIN_TIMEOUT_MS = 2_000L
+    /** 40 ms of 16 kHz PCM16. */
+    private const val LEVEL_SLICE_BYTES = SAMPLE_RATE * BYTES_PER_SAMPLE / 25
+    private const val LEVEL_SLOTS = 5
 
     /** The 44-byte canonical RIFF/WAVE header for [dataBytes] of 16 kHz mono PCM16. */
     fun header(dataBytes: Long): ByteArray {

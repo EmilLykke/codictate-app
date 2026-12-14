@@ -152,6 +152,10 @@ Architectural decisions and their rejected alternatives live in `docs/adr/`:
 
 Android is the same Expo app (ADR-0005, ADR-0006). All its native code lives in `modules/codictate-dictation/android/`: the Host in Kotlin under `host/` (usable without React Native), engines under `engine/`, JNI under `src/main/cpp/`. There is no `targets/` counterpart and `android/` is generated. Engines are our own NDK builds, one isolated `.so` per engine, fetched by `prebuild:android` from `vendor-*-android` prereleases (built by `scripts/build-*-android.sh`, pinned in `scripts/vendor-manifest.ts`). Android's Whisper uses q8_0 files where iOS uses q5_1.
 
+S1-mini (the Formatting Model) runs in the Host on our llama.cpp build (`libcodictate_llama.so`, JNI `s1mini_jni.cpp` over `s1mini.cpp`, which the standalone benchmark compiles too): `host/FormattingManager.kt` owns its download (pinned like iOS, `noBackupFilesDir/models/s1-mini-q4_k_m.gguf`), loads it while the user speaks (`TranscriptionRouter.warmUpForRecording`), frees it when it is off or memory runs short, and is the pipeline's `format` step, which never fails a turn. English eligibility is `engine/formatting/S1MiniFormatter.kt`'s `EnglishGate` on the system `TextClassifier` (ADR-0002).
+
+The Codictate keyboard is `keyboard/CodictateKeyboardService.kt`, an `InputMethodService` in the Host's process (declared in the module's `AndroidManifest.xml`, subtype in `res/xml/codictate_kb_method.xml`). Plain Views drawn on canvases (`KeysView`, `DictatePillView`, `ModelPanelView`), no Compose. Its Dictation turn is the Host's `HostRecorder` with source `keyboard`: the Expo module forwards only `host` turns to JS, and the keyboard returns its finished turn to idle (`HostRecorder.acknowledge`), so the app never shows it. Its level bars read `HostRecorder.inputLevels`. Hiding the keyboard discards a turn, as on iOS. The app's Settings shows its setup (`getKeyboardStatus`, `openKeyboardSettings`, `showKeyboardPicker`).
+
 ```bash
 export ANDROID_HOME=$HOME/Library/Android/sdk
 bun run prebuild:android                         # fetch engine libraries, recreate android/

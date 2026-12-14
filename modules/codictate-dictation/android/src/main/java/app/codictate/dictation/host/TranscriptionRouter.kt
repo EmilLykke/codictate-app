@@ -21,6 +21,7 @@ import kotlinx.coroutines.sync.withLock
  */
 class TranscriptionRouter internal constructor(
   private val models: ModelManager,
+  private val formatting: FormattingManager,
   private val scope: CoroutineScope,
 ) {
   private class Loaded(val path: String, val engine: TranscriptionEngine)
@@ -38,6 +39,7 @@ class TranscriptionRouter internal constructor(
     readiness = { model, languageId -> readiness.resolve(model, languageId) },
     engine = { model -> engineFor(model) },
     punctuation = punctuation,
+    format = { text, languageId -> formatting.formatIfEligible(text, languageId) },
   )
 
   /** Runs [pipeline] for one turn, after any transcription already running. */
@@ -60,8 +62,11 @@ class TranscriptionRouter internal constructor(
    * [mutex], so a [transcribe] of the same turn waits for it rather than loading again, and
    * [engineFor] frees the other Speech Model on the same engine (Base or Base.en), so only
    * the selected one is held.
+   *
+   * S1-mini loads beside it, on its own thread, when it is on and the turn can be English.
    */
   fun warmUpForRecording(model: SpeechModel) {
+    formatting.prewarmForRecording(model)
     if (model.engine !in WARMED_ENGINES || !EngineFactory.supports(model)) return
     if (model.engine == SpeechEngine.EKKO) {
       // Its own worker, not the engine mutex: it loads beside the engine, as on iOS.
@@ -87,12 +92,13 @@ class TranscriptionRouter internal constructor(
   }
 
   /**
-   * Frees what iOS frees on a memory warning (ekko, Parakeet, Cohere Transcribe) and ekko-pnc;
-   * Whisper and hviske stay.
+   * Frees what iOS frees on a memory warning (ekko, Parakeet, Cohere Transcribe), ekko-pnc and
+   * S1-mini; Whisper and hviske stay.
    */
   fun releaseUnderMemoryPressure() {
     releaseEngines(MEMORY_PRESSURE_RELEASED)
     punctuation.release()
+    formatting.releaseUnderMemoryPressure()
   }
 
   private fun releaseEngines(kinds: Set<SpeechEngine>) {

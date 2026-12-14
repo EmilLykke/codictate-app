@@ -3,6 +3,7 @@ package app.codictate.dictation.host
 import android.content.Context
 import android.content.SharedPreferences
 import app.codictate.dictation.SpeechModel
+import app.codictate.dictation.engine.formatting.S1Mini
 
 /**
  * Every setting the Host and JS share, in this process's SharedPreferences. The single
@@ -31,18 +32,25 @@ class HostSettings internal constructor(context: Context) {
         .apply()
     }
 
-  /** `off` or `s1-mini`. Stored for JS; S1-mini does not run on Android yet. */
+  /** The Formatting Model: `off` or `s1-mini` ([FormattingManager] runs it). */
   var formattingModel: String
-    get() = read(FORMATTING_MODEL_KEY, FORMATTING_MODELS, "off")
-    internal set(value) = write(value, FORMATTING_MODEL_KEY, FORMATTING_MODELS, "off")
+    get() = read(FORMATTING_MODEL_KEY, S1Mini.MODELS, S1Mini.MODEL_OFF)
+    internal set(value) = write(value, FORMATTING_MODEL_KEY, S1Mini.MODELS, S1Mini.MODEL_OFF)
 
   var formattingStyle: String
-    get() = read(FORMATTING_STYLE_KEY, FORMATTING_STYLES, "semi-formal")
-    internal set(value) = write(value, FORMATTING_STYLE_KEY, FORMATTING_STYLES, "semi-formal")
+    get() = read(FORMATTING_STYLE_KEY, S1Mini.STYLES, S1Mini.DEFAULT_STYLE)
+    internal set(value) = write(value, FORMATTING_STYLE_KEY, S1Mini.STYLES, S1Mini.DEFAULT_STYLE)
 
   var formattingContext: String
-    get() = read(FORMATTING_CONTEXT_KEY, FORMATTING_CONTEXTS, "general")
-    internal set(value) = write(value, FORMATTING_CONTEXT_KEY, FORMATTING_CONTEXTS, "general")
+    get() = read(FORMATTING_CONTEXT_KEY, S1Mini.CONTEXTS, S1Mini.DEFAULT_CONTEXT)
+    internal set(value) = write(value, FORMATTING_CONTEXT_KEY, S1Mini.CONTEXTS, S1Mini.DEFAULT_CONTEXT)
+
+  /** S1-mini's GGUF was installed after its size and sha256 matched the pin, as on iOS. */
+  internal var s1MiniModelVerified: Boolean
+    get() = prefs.getBoolean(S1_MINI_VERIFIED_KEY, false)
+    set(value) {
+      prefs.edit().putBoolean(S1_MINI_VERIFIED_KEY, value).apply()
+    }
 
   /** The sha256 a pinned Speech Model's installed file was checked against, as on iOS. */
   internal fun recordVerifiedSha256(model: SpeechModel, sha256: String?) {
@@ -68,9 +76,6 @@ class HostSettings internal constructor(context: Context) {
     const val FORMATTING_STYLE_KEY = "formattingStyle"
     const val FORMATTING_CONTEXT_KEY = "formattingContext"
     const val VERIFIED_SHA256_KEY_PREFIX = "speechModelVerifiedSha256."
-
-    val FORMATTING_MODELS = setOf("off", "s1-mini")
-    val FORMATTING_STYLES = setOf("casual", "semi-casual", "semi-formal", "formal")
-    val FORMATTING_CONTEXTS = setOf("general", "email")
+    const val S1_MINI_VERIFIED_KEY = "s1MiniModelVerified"
   }
 }

@@ -8,10 +8,9 @@ import app.codictate.dictation.engine.punctuation.PunctuationRestorer
 /**
  * One Dictation turn's recording to text, in the Host's order: Language Lock resolution,
  * Dictation Readiness, the Speech Model's engine, Punctuation Restoration (ekko only,
- * always), then formatting. The port of `targets/codictateapp/TranscriptionPipeline.swift`.
- * It knows nothing about where the text goes; the caller delivers the [Outcome].
- *
- * Not yet on Android: S1-mini (`format` gives the text back unchanged).
+ * always), then S1-mini formatting when eligible ([FormattingManager.formatIfEligible]). The
+ * port of `targets/codictateapp/TranscriptionPipeline.swift`. It knows nothing about where the
+ * text goes; the caller delivers the [Outcome].
  */
 class TranscriptionPipeline(
   /** The verdict for (Speech Model, resolved Transcription Language). */

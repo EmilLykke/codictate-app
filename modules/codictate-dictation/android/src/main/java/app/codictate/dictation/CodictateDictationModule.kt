@@ -5,11 +5,14 @@ import android.content.Context
 import app.codictate.dictation.host.CodictateHost
 import app.codictate.dictation.host.DictationReadinessState
 import app.codictate.dictation.host.DictationSource
+import app.codictate.dictation.host.FormattingListener
 import app.codictate.dictation.host.HostListener
+import app.codictate.dictation.keyboard.KeyboardStatus
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.functions.Coroutine
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.interfaces.permissions.PermissionsResponseListener
@@ -17,13 +20,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-/** Rejects a call for something Android does not have yet (S1-mini). */
-internal class NotOnAndroidYetException(what: String) :
-  CodedException("ERR_NOT_ON_ANDROID_YET", "$what is not available on Android yet.", null)
-
 /** A Speech Model download failed; the message is the Host's, shown as is. */
 internal class ModelDownloadException(message: String, cause: Throwable?) :
   CodedException("ERR_MODEL_DOWNLOAD", message, cause)
+
+/** S1-mini's download failed; the message is the Host's, shown as is. */
+internal class FormattingModelDownloadException(message: String, cause: Throwable?) :
+  CodedException("ERR_FORMATTING_MODEL_DOWNLOAD", message, cause)
 
 /**
  * The Android side of `codictate-dictation`: the same JS API as
@@ -40,6 +43,7 @@ class CodictateDictationModule : Module() {
     get() = CodictateHost.get(context)
 
   private var listener: HostListener? = null
+  private var formattingListener: FormattingListener? = null
 
   /** Whether JS listens for `onTranscript`, so a sent transcript reaches the draft. */
   @Volatile private var jsObserving = false
@@ -68,6 +72,8 @@ class CodictateDictationModule : Module() {
       val forwarder = Forwarder()
       listener = forwarder
       host.events.addListener(forwarder)
+      formattingListener = forwarder
+      host.formatting.addListener(forwarder)
       // A first render reads a value the Host actually computed.
       host.readiness.publish()
     }
@@ -75,6 +81,8 @@ class CodictateDictationModule : Module() {
     OnDestroy {
       listener?.let { appContext.reactContext?.let { ctx -> CodictateHost.get(ctx).events.removeListener(it) } }
       listener = null
+      formattingListener?.let { appContext.reactContext?.let { ctx -> CodictateHost.get(ctx).formatting.removeListener(it) } }
+      formattingListener = null
     }
 
     // MARK: Dictation turn
@@ -114,6 +122,19 @@ class CodictateDictationModule : Module() {
 
     AsyncFunction("endKeyboardWarmSession") { }
 
+    // MARK: The Codictate keyboard (Android only; keyboard/CodictateKeyboardService.kt)
+
+    Function("getKeyboardStatus") {
+      mapOf(
+        "enabled" to KeyboardStatus.isEnabled(context),
+        "selected" to KeyboardStatus.isSelected(context),
+      )
+    }
+
+    AsyncFunction("openKeyboardSettings") { KeyboardStatus.openSettings(context) }
+
+    AsyncFunction("showKeyboardPicker") { KeyboardStatus.showPicker(context) }.runOnQueue(Queues.MAIN)
+
     // MARK: Transcription Language + Dictation Readiness
 
     // `Function`, not `AsyncFunction`, as on iOS: JS reads both during first render.
@@ -124,7 +145,7 @@ class CodictateDictationModule : Module() {
 
     Function("getDictationReadiness") { host.readiness.publish().toMap() }
 
-    // MARK: Transcript formatting (stored; S1-mini does not run on Android yet)
+    // MARK: Transcript formatting (S1-mini, the Host's FormattingManager)
 
     Function("getFormattingModel") { host.settings.formattingModel }
 
@@ -138,18 +159,23 @@ class CodictateDictationModule : Module() {
 
     Function("setFormattingContext") { value: String -> host.setFormattingContext(value) }
 
-    AsyncFunction("isFormattingModelReady") { false }
+    AsyncFunction("isFormattingModelReady") { host.formatting.modelIsReady }
 
-    AsyncFunction("getFormattingModelStatus") { formattingModelStatus() }
+    AsyncFunction("getFormattingModelStatus") { host.formatting.status() }
 
-    AsyncFunction("ensureFormattingModel") {
-      throw NotOnAndroidYetException("S1-mini")
+    // A Promise, like `ensureModel`: JS shows the Host's message as is.
+    AsyncFunction("ensureFormattingModel") { promise: Promise ->
+      val formatting = host.formatting
+      appContext.backgroundCoroutineScope.launch {
+        try {
+          promise.resolve(formatting.ensureModel())
+        } catch (error: Throwable) {
+          promise.reject(FormattingModelDownloadException(error.message ?: "S1-mini download failed.", error))
+        }
+      }
     }
 
-    AsyncFunction("deleteFormattingModel") {
-      val current = host.settings.formattingModel
-      host.setFormattingModel(if (current == "s1-mini") "off" else current)
-    }
+    AsyncFunction("deleteFormattingModel") { host.deleteFormattingModel() }
 
     // MARK: Model management
 
@@ -216,17 +242,11 @@ class CodictateDictationModule : Module() {
     host.readiness.publish()
   }
 
-  private fun formattingModelStatus(): Map<String, Any?> = mapOf(
-    "ready" to false,
-    "downloading" to false,
-    "size" to 0,
-    "expectedSize" to FORMATTING_MODEL_BYTE_COUNT,
-    "path" to null,
-  )
-
   /** The Host's reports as the JS events iOS sends. */
-  private inner class Forwarder : HostListener {
-    override fun onDictationStateChange(phase: String, error: String?) {
+  private inner class Forwarder : HostListener, FormattingListener {
+    override fun onDictationStateChange(phase: String, error: String?, source: String?) {
+      // The keyboard shows its own turns; the app's dictation UI follows in-app turns only.
+      if (source != null && source != DictationSource.HOST) return
       val payload = mutableMapOf<String, Any?>("phase" to phase)
       if (error != null) payload["error"] = error
       sendEvent("onStateChange", payload)
@@ -241,7 +261,8 @@ class CodictateDictationModule : Module() {
       if (jsObserving) host.recorder.consumeTranscript()
     }
 
-    override fun onDictationFailed(message: String) {
+    override fun onDictationFailed(message: String, source: String?) {
+      if (source != null && source != DictationSource.HOST) return
       sendEvent("onError", mapOf("message" to message))
     }
 
@@ -264,12 +285,19 @@ class CodictateDictationModule : Module() {
     override fun onFormattingSettingsChange(formattingModel: String) {
       sendEvent("onFormattingSettingsChange", mapOf("model" to formattingModel))
     }
+
+    override fun onFormattingModelProgress(progress: Double) {
+      sendEvent("onFormattingModelProgress", mapOf("progress" to progress))
+    }
+
+    override fun onFormattingModelStatus(status: Map<String, Any?>) {
+      sendEvent("onFormattingModelStatus", status)
+    }
   }
 
   private companion object {
     /** The JS event name is the iOS notification's name, on purpose. */
     const val READINESS_EVENT_NAME = "codictate.readiness.changed"
-    const val FORMATTING_MODEL_BYTE_COUNT = 484_219_808L
     const val DEFAULT_WARM_DURATION_SECONDS = 60
   }
 }

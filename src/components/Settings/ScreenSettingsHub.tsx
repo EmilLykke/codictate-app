@@ -11,6 +11,7 @@ import {
   SettingsHubKeyboardSection,
   SettingsHubWarmSessionSection,
 } from '@/components/Settings/SettingsHubIosSections'
+import { SettingsHubAndroidKeyboardSection } from '@/components/Settings/SettingsHubAndroidSections'
 import {
   SectionCard,
   SettingsScroll,
@@ -41,7 +42,9 @@ export function ScreenSettingsHub() {
           <SettingsHubKeyboardSection />
           <SettingsHubWarmSessionSection />
         </>
-      ) : null}
+      ) : (
+        <SettingsHubAndroidKeyboardSection />
+      )}
 
       <SectionCard>
         <Link href="/settings/language" asChild>
@@ -80,25 +83,23 @@ export function ScreenSettingsHub() {
           </Pressable>
         </Link>
 
-        {isIos ? (
-          <Link href={'/settings/formatting' as Href} asChild>
-            <Pressable style={styles.hubRow}>
-              <View style={styles.hubRowMain}>
-                <Text style={styles.hubRowTitle} selectable>
-                  Formatting
-                </Text>
-                <Text style={styles.hubRowSubtitle} selectable>
-                  Optional on-device English cleanup
-                </Text>
-              </View>
-              <SystemIcon
-                name="chevron.right"
-                style={styles.chevron}
-                tintColor={appColors.foregroundSubtle}
-              />
-            </Pressable>
-          </Link>
-        ) : null}
+        <Link href={'/settings/formatting' as Href} asChild>
+          <Pressable style={styles.hubRow}>
+            <View style={styles.hubRowMain}>
+              <Text style={styles.hubRowTitle} selectable>
+                Formatting
+              </Text>
+              <Text style={styles.hubRowSubtitle} selectable>
+                Optional on-device English cleanup
+              </Text>
+            </View>
+            <SystemIcon
+              name="chevron.right"
+              style={styles.chevron}
+              tintColor={appColors.foregroundSubtle}
+            />
+          </Pressable>
+        </Link>
 
         <Link href={'/settings/licenses' as Href} asChild>
           <Pressable style={styles.hubRow}>

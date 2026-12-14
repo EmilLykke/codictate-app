@@ -273,3 +273,36 @@ export const PARAKEET_ANDROID_HEADERS = ["parakeet_capi.h"] as const;
 export const PARAKEET_ANDROID_INCLUDE_DIR = `${ANDROID_VENDOR_DIR}/include/parakeet`;
 export const PARAKEET_ANDROID_VENDOR_VERSION_STAMP = `${ANDROID_VENDOR_DIR}/.parakeet-version`;
 export const PARAKEET_ANDROID_STAMP = `${PARAKEET_VERSION} ${PARAKEET_ANDROID_ARCHIVE.sha256}`;
+
+// llama.cpp on Android runs S1-mini, the optional English Formatting Model
+// (ADR-0002). It is our own NDK build too (docs/adr/0006): one self-contained
+// `libcodictate_llama.so` per ABI with ggml and libc++ linked in privately,
+// exporting only the llama_* calls the JNI bridge makes (the list is in the
+// build script, which fails on any other export). scripts/build-llama-android.sh
+// builds it from iOS's tag (LLAMA_VERSION) with no patch of ours;
+// scripts/fetch-llama-android.ts extracts the zip into vendors/android/ beside
+// the other engines' libraries.
+// To bump: change the tag and commit in the build script, run it, upload the
+// zip (and the unstripped .so.gz) to a new `vendor-llama.cpp-android-<tag>`
+// prerelease (`-r<n>` when the same tag is rebuilt differently), then update
+// these pins.
+export const LLAMA_ANDROID_RELEASE_TAG = `vendor-llama.cpp-android-${LLAMA_VERSION}-r2`;
+export const LLAMA_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${LLAMA_ANDROID_RELEASE_TAG}`;
+export const LLAMA_ANDROID_ARCHIVE: VendorArchive = {
+  asset: `llama-${LLAMA_VERSION}-android-arm64-v8a.zip`,
+  sha256: "84c4027841a9d70e6f552a61e66361c2d4d16255d23abe90ca48eafa32fabf65",
+};
+export const LLAMA_ANDROID_LIBRARY = "libcodictate_llama.so";
+/** The headers the JNI includes, under `vendors/android/include/llama/`. */
+export const LLAMA_ANDROID_HEADERS = [
+  "llama.h",
+  "ggml.h",
+  "ggml-cpu.h",
+  "ggml-backend.h",
+  "ggml-alloc.h",
+  "ggml-opt.h",
+  "gguf.h",
+] as const;
+export const LLAMA_ANDROID_INCLUDE_DIR = `${ANDROID_VENDOR_DIR}/include/llama`;
+export const LLAMA_ANDROID_VENDOR_VERSION_STAMP = `${ANDROID_VENDOR_DIR}/.llama-version`;
+export const LLAMA_ANDROID_STAMP = `${LLAMA_VERSION} ${LLAMA_ANDROID_ARCHIVE.sha256}`;

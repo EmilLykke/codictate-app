@@ -152,8 +152,9 @@ _Avoid_: fork, re-upload.
 
 The model the user selects to rewrite a transcript before delivery, such as S1-mini by
 Superwhisper. Distinct from the Speech Model, which recognises speech.
-On iOS, S1-mini always receives its `lists` structure control: it adds bullets when the
-content calls for a list and otherwise returns prose. Structure is not a user setting.
+S1-mini always receives its `lists` structure control (iOS and Android): it adds bullets
+when the content calls for a list and otherwise returns prose. Structure is not a user
+setting.
 
 ## ASR Harness
 

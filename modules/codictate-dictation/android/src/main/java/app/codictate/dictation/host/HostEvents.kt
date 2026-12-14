@@ -9,16 +9,19 @@ import java.util.concurrent.CopyOnWriteArrayList
  * What the Host reports, the Android counterpart of the NotificationCenter names the iOS
  * Host posts (`codictate.dictation.*`, `codictate.model.*`, `codictate.readiness.changed`).
  * Every callback arrives on the main thread. The Expo module turns them into JS events; the
- * keyboard will listen to the same ones.
+ * keyboard listens to the same ones.
  */
 interface HostListener {
-  /** `phase` is one of [DictationPhase]'s ids. */
-  fun onDictationStateChange(phase: String, error: String?) {}
+  /**
+   * `phase` is one of [DictationPhase]'s ids; `source` is the turn's ([DictationSource]), so
+   * each entry point follows only its own turns.
+   */
+  fun onDictationStateChange(phase: String, error: String?, source: String?) {}
 
   /** A Dictation turn produced text. `source` is the turn's (`host`, `keyboard`, `intent`). */
   fun onTranscript(transcript: String, source: String) {}
 
-  fun onDictationFailed(message: String) {}
+  fun onDictationFailed(message: String, source: String?) {}
 
   fun onModelProgress(model: SpeechModel, progress: Double) {}
 
@@ -27,7 +30,7 @@ interface HostListener {
 
   fun onReadinessChange(readiness: DictationReadinessState) {}
 
-  /** The Speech Model changed outside JS (the keyboard's model switcher, later). */
+  /** The Speech Model changed outside JS (the keyboard's model panel). */
   fun onPreferredModelChange(model: SpeechModel) {}
 
   fun onFormattingSettingsChange(formattingModel: String) {}

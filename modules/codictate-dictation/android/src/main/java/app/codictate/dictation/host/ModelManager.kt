@@ -217,6 +217,26 @@ class ModelManager internal constructor(
     Log.i(TAG, "Installed $name ($size bytes)")
   }
 
+  /**
+   * One pinned file that is not a Speech Model's (S1-mini, the Formatting Model), with the same
+   * resume, size and sha256 checks and install step. The caller keeps it single-flight.
+   */
+  internal suspend fun downloadPinnedFile(
+    url: String,
+    destination: File,
+    pinned: PinnedFile,
+    onFraction: (Double) -> Unit,
+  ) {
+    downloadFile(Part(url, destination, pinned, pinned.bytes), onFraction)
+  }
+
+  /** Removes a [downloadPinnedFile] file and its partial download. */
+  internal fun deletePinnedFile(destination: File) {
+    destination.delete()
+    File(partialDirectory, "${destination.name}.part").delete()
+    File(partialDirectory, "${destination.name}.etag").delete()
+  }
+
   private suspend fun fetch(part: Part, partial: File, etagFile: File, onFraction: (Double) -> Unit) {
     var existing = if (partial.exists()) partial.length() else 0L
     val etag = etagFile.takeIf { it.exists() }?.readText()?.trim()?.takeIf { it.isNotEmpty() }

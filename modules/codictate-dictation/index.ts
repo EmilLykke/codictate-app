@@ -120,6 +120,9 @@ declare class CodictateDictationNativeModule extends NativeModule<CodictateDicta
   setKeyboardWarmDuration(seconds: number): Promise<void>;
   isKeyboardWarmSessionActive(): Promise<boolean>;
   endKeyboardWarmSession(): Promise<void>;
+  getKeyboardStatus(): KeyboardStatus;
+  openKeyboardSettings(): Promise<void>;
+  showKeyboardPicker(): Promise<void>;
 }
 
 const Native =
@@ -334,4 +337,25 @@ export async function isKeyboardWarmSessionActive(): Promise<boolean> {
 
 export async function endKeyboardWarmSession(): Promise<void> {
   return Native.endKeyboardWarmSession();
+}
+
+/**
+ * Android only: whether the Codictate keyboard is turned on in the system's keyboard
+ * settings, and whether it is the keyboard text fields open with now.
+ */
+export type KeyboardStatus = { enabled: boolean; selected: boolean };
+
+/** Android only. */
+export function getKeyboardStatus(): KeyboardStatus {
+  return Native.getKeyboardStatus();
+}
+
+/** Android only: the system's list of on-screen keyboards, where Codictate is turned on. */
+export async function openKeyboardSettings(): Promise<void> {
+  return Native.openKeyboardSettings();
+}
+
+/** Android only: the system's keyboard picker. */
+export async function showKeyboardPicker(): Promise<void> {
+  return Native.showKeyboardPicker();
 }

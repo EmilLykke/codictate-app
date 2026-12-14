@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The keyboard's name in Settings > Keyboards and in the keyboard picker. -->
+  <string name="codictate_kb_label" translatable="false">Codictate</string>
+  <string name="codictate_kb_subtype_en_us" translatable="false">English (US)</string>
+</resources>

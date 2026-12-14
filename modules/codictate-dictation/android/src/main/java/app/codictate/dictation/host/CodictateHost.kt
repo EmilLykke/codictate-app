@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import app.codictate.dictation.SpeechModel
+import app.codictate.dictation.engine.formatting.S1Mini
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
  * - [settings]: the shared settings, single writer.
  * - [models]: Speech Model files and the one downloader.
  * - [readiness]: Dictation Readiness, computed here.
+ * - [formatting]: S1-mini, the Formatting Model (download, loading, the format step).
  * - [router]: the loaded engines, one transcription at a time.
  * - [recorder]: Dictation turns (record, transcribe, deliver).
  * - [events]: what all of them report, on the main thread.
@@ -32,7 +34,8 @@ class CodictateHost private constructor(context: Context) {
   val settings = HostSettings(context)
   val models = ModelManager(context, settings, events, scope)
   val readiness = DictationReadiness(context, settings, models, events)
-  val router = TranscriptionRouter(models, scope)
+  val formatting = FormattingManager(context, settings, models, scope)
+  val router = TranscriptionRouter(models, formatting, scope)
   val recorder = HostRecorder(context, settings, readiness, router, events, scope)
 
   init {
@@ -59,9 +62,10 @@ class CodictateHost private constructor(context: Context) {
     readiness.publish()
   }
 
-  /** Formatting settings: stored for JS; S1-mini does not run on Android yet. */
+  /** Formatting settings. Turning S1-mini off frees it, as on iOS. */
   fun setFormattingModel(value: String) {
     settings.formattingModel = value
+    formatting.onSettingsChanged()
     announceFormattingSettings()
   }
 
@@ -72,6 +76,13 @@ class CodictateHost private constructor(context: Context) {
 
   fun setFormattingContext(value: String) {
     settings.formattingContext = value
+    announceFormattingSettings()
+  }
+
+  /** Deletes S1-mini and turns formatting off if it was on. */
+  fun deleteFormattingModel() {
+    formatting.deleteModel()
+    if (settings.formattingModel == S1Mini.MODEL_S1_MINI) settings.formattingModel = S1Mini.MODEL_OFF
     announceFormattingSettings()
   }
 

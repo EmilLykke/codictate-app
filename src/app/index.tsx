@@ -4,7 +4,6 @@ import * as Haptics from 'expo-haptics'
 import {
   Alert,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -172,7 +171,7 @@ function DictationScreen() {
           />
         </View>
 
-        {Platform.OS === 'ios' ? <FormattingBar settings={formatting} /> : null}
+        <FormattingBar settings={formatting} />
 
         <View style={styles.spacer} />
 

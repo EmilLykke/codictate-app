@@ -3,4 +3,23 @@
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <!-- Speech Model downloads (host/ModelManager.kt). -->
   <uses-permission android:name="android.permission.INTERNET" />
+
+  <application>
+    <!--
+      The Codictate keyboard (ADR-0005): an input method inside the Host's process, which
+      records and transcribes its Dictation turns itself while it is shown.
+    -->
+    <service
+        android:name="app.codictate.dictation.keyboard.CodictateKeyboardService"
+        android:label="@string/codictate_kb_label"
+        android:permission="android.permission.BIND_INPUT_METHOD"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.view.InputMethod" />
+      </intent-filter>
+      <meta-data
+          android:name="android.view.im"
+          android:resource="@xml/codictate_kb_method" />
+    </service>
+  </application>
 </manifest>
