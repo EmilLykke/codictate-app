@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Dictation turns record the microphone (host/WavRecorder.kt). -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- Speech Model downloads (host/ModelManager.kt). -->
+  <uses-permission android:name="android.permission.INTERNET" />
+</manifest>

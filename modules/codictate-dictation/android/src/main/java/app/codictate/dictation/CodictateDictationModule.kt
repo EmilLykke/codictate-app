@@ -1,31 +1,48 @@
 package app.codictate.dictation
 
+import android.Manifest
 import android.content.Context
-import android.content.SharedPreferences
+import app.codictate.dictation.host.CodictateHost
+import app.codictate.dictation.host.DictationReadinessState
+import app.codictate.dictation.host.DictationSource
+import app.codictate.dictation.host.HostListener
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.interfaces.permissions.PermissionsResponseListener
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
-/** Rejects a call that needs an engine, a recording or a download, none of which Android has yet. */
+/** Rejects a call for something Android does not have yet (S1-mini). */
 internal class NotOnAndroidYetException(what: String) :
   CodedException("ERR_NOT_ON_ANDROID_YET", "$what is not available on Android yet.", null)
 
+/** A Speech Model download failed; the message is the Host's, shown as is. */
+internal class ModelDownloadException(message: String, cause: Throwable?) :
+  CodedException("ERR_MODEL_DOWNLOAD", message, cause)
+
 /**
  * The Android side of `codictate-dictation`: the same JS API as
- * `ios/CodictateDictationModule.swift`, with dictation stubbed.
- *
- * Settings (Speech Model, Transcription Language, formatting) are stored in this
- * process's SharedPreferences. ADR-0005: the Android keyboard runs inside the Host, so
- * there is no App Group. Nothing records, transcribes or downloads yet; Dictation
- * Readiness always reports blocked.
+ * `ios/CodictateDictationModule.swift`, as a thin adapter over the Host
+ * ([CodictateHost], ADR-0005). Every download, Dictation Readiness verdict and Dictation
+ * turn is the Host's; this module forwards calls and turns the Host's reports into the
+ * events JS listens for.
  */
 class CodictateDictationModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
 
-  private val prefs: SharedPreferences
-    get() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  private val host: CodictateHost
+    get() = CodictateHost.get(context)
+
+  private var listener: HostListener? = null
+
+  /** Whether JS is subscribed to this module's events, so a sent event reaches the draft. */
+  @Volatile private var jsObserving = false
 
   override fun definition() = ModuleDefinition {
     Name("CodictateDictation")
@@ -43,28 +60,49 @@ class CodictateDictationModule : Module() {
       READINESS_EVENT_NAME,
     )
 
-    // MARK: Dictation turn
+    OnStartObserving { jsObserving = true }
+    OnStopObserving { jsObserving = false }
 
-    AsyncFunction<Unit, String?>("start") { _ ->
-      throw NotOnAndroidYetException("Dictation")
+    OnCreate {
+      val host = host
+      val forwarder = Forwarder()
+      listener = forwarder
+      host.events.addListener(forwarder)
+      // A first render reads a value the Host actually computed.
+      host.readiness.publish()
     }
 
-    AsyncFunction("stop") { }
+    OnDestroy {
+      listener?.let { appContext.reactContext?.let { ctx -> CodictateHost.get(ctx).events.removeListener(it) } }
+      listener = null
+    }
 
-    AsyncFunction("cancel") { }
+    // MARK: Dictation turn
+
+    AsyncFunction("start") Coroutine { source: String? ->
+      // iOS prompts for the microphone on the recording path; here the Host has no
+      // Activity, so the module asks first. Denied, Dictation Readiness blocks the turn.
+      if (!host.readiness.micPermissionGranted()) requestMicrophonePermission()
+      host.recorder.start(source ?: DictationSource.HOST)
+    }
+
+    AsyncFunction("stop") { host.recorder.stop() }
+
+    AsyncFunction("cancel") { host.recorder.cancel() }
 
     AsyncFunction("getState") {
+      val snapshot = host.recorder.snapshot()
       mapOf<String, Any?>(
-        "phase" to "idle",
-        "transcript" to null,
-        "error" to null,
-        "source" to null,
+        "phase" to snapshot.phase.id,
+        "transcript" to snapshot.transcript,
+        "error" to snapshot.error,
+        "source" to snapshot.source,
       )
     }
 
-    AsyncFunction("consumeTranscript") { null as String? }
+    AsyncFunction("consumeTranscript") { host.recorder.consumeTranscript() }
 
-    AsyncFunction("acknowledgeError") { }
+    AsyncFunction("acknowledgeError") { host.recorder.acknowledgeError() }
 
     // MARK: Keyboard warm session (iOS only, ADR-0005)
 
@@ -80,48 +118,25 @@ class CodictateDictationModule : Module() {
 
     // `Function`, not `AsyncFunction`, as on iOS: JS reads both during first render.
 
-    Function("getTranscriptionLanguageId") {
-      val raw = prefs.getString(TRANSCRIPTION_LANGUAGE_KEY, null)?.trim().orEmpty()
-      raw.ifEmpty { SpeechModel.AUTOMATIC_LANGUAGE_ID }
-    }
+    Function("getTranscriptionLanguageId") { host.settings.transcriptionLanguageId }
 
-    Function("setTranscriptionLanguageId") { id: String ->
-      val trimmed = id.trim().lowercase()
-      prefs.edit()
-        .putString(TRANSCRIPTION_LANGUAGE_KEY, trimmed.ifEmpty { SpeechModel.AUTOMATIC_LANGUAGE_ID })
-        .apply()
-    }
+    Function("setTranscriptionLanguageId") { id: String -> host.selectTranscriptionLanguage(id) }
 
-    Function("getDictationReadiness") { blockedReadiness() }
+    Function("getDictationReadiness") { host.readiness.publish().toMap() }
 
-    // MARK: Transcript formatting
+    // MARK: Transcript formatting (stored; S1-mini does not run on Android yet)
 
-    Function("getFormattingModel") {
-      readSetting(FORMATTING_MODEL_KEY, FORMATTING_MODELS, "off")
-    }
+    Function("getFormattingModel") { host.settings.formattingModel }
 
-    Function("setFormattingModel") { value: String ->
-      writeSetting(value, FORMATTING_MODEL_KEY, FORMATTING_MODELS, "off")
-      sendFormattingSettingsChange()
-    }
+    Function("setFormattingModel") { value: String -> host.setFormattingModel(value) }
 
-    Function("getFormattingStyle") {
-      readSetting(FORMATTING_STYLE_KEY, FORMATTING_STYLES, "semi-formal")
-    }
+    Function("getFormattingStyle") { host.settings.formattingStyle }
 
-    Function("setFormattingStyle") { value: String ->
-      writeSetting(value, FORMATTING_STYLE_KEY, FORMATTING_STYLES, "semi-formal")
-      sendFormattingSettingsChange()
-    }
+    Function("setFormattingStyle") { value: String -> host.setFormattingStyle(value) }
 
-    Function("getFormattingContext") {
-      readSetting(FORMATTING_CONTEXT_KEY, FORMATTING_CONTEXTS, "general")
-    }
+    Function("getFormattingContext") { host.settings.formattingContext }
 
-    Function("setFormattingContext") { value: String ->
-      writeSetting(value, FORMATTING_CONTEXT_KEY, FORMATTING_CONTEXTS, "general")
-      sendFormattingSettingsChange()
-    }
+    Function("setFormattingContext") { value: String -> host.setFormattingContext(value) }
 
     AsyncFunction("isFormattingModelReady") { false }
 
@@ -132,31 +147,41 @@ class CodictateDictationModule : Module() {
     }
 
     AsyncFunction("deleteFormattingModel") {
-      if (prefs.getString(FORMATTING_MODEL_KEY, null) == "s1-mini") {
-        prefs.edit().putString(FORMATTING_MODEL_KEY, "off").apply()
-      }
-      sendFormattingSettingsChange()
+      val current = host.settings.formattingModel
+      host.setFormattingModel(if (current == "s1-mini") "off" else current)
     }
 
     // MARK: Model management
 
-    AsyncFunction("isModelReady") { _: String? -> false }
+    AsyncFunction("isModelReady") { variant: String? -> host.models.isReady(model(variant)) }
 
-    AsyncFunction<Unit, String?>("ensureModel") { variant ->
-      val model = SpeechModel.fromId(variant) ?: SpeechModel.BASE
-      throw NotOnAndroidYetException("Downloading ${model.label}")
+    // A Promise rather than `Coroutine`, whose rejections prefix "Call to function ... has
+    // been rejected": JS shows this message as is, like iOS's.
+    AsyncFunction("ensureModel") { variant: String?, promise: Promise ->
+      val host = host
+      val model = model(variant)
+      appContext.backgroundCoroutineScope.launch {
+        try {
+          host.models.ensure(model)
+          promise.resolve(null)
+        } catch (error: Throwable) {
+          promise.reject(ModelDownloadException(error.message ?: "Model download failed.", error))
+        }
+      }
     }
 
-    AsyncFunction("deleteModel") { _: String? -> }
+    AsyncFunction("deleteModel") { variant: String? -> host.deleteModel(model(variant)) }
 
     AsyncFunction("listModels") {
+      val models = host.models
       SpeechModel.entries.map { model ->
         mapOf<String, Any?>(
           "variant" to model.id,
-          "ready" to false,
-          "size" to 0,
+          "ready" to models.isReady(model),
+          "size" to models.installedBytes(model),
           "label" to model.label,
-          "engine" to model.engine,
+          "engine" to model.engine.id,
+          // Language Lock: `supportedLanguages` null means the full picker.
           "supportedLanguages" to model.supportedLanguages,
           "locksLanguageToAutomatic" to model.locksLanguageToAutomatic,
           "pinnedLanguageId" to model.pinnedLanguageId,
@@ -164,40 +189,32 @@ class CodictateDictationModule : Module() {
       }
     }
 
-    AsyncFunction("getPreferredModel") {
-      val stored = prefs.getString(PREFERRED_VARIANT_KEY, null)
-      (SpeechModel.fromStoredId(stored) ?: SpeechModel.BASE).id
-    }
+    AsyncFunction("getPreferredModel") { host.settings.preferredModel.id }
 
     AsyncFunction("setPreferredModel") { variant: String? ->
       val trimmed = variant.orEmpty().trim().lowercase()
-      val model = SpeechModel.fromId(trimmed) ?: SpeechModel.BASE
-      prefs.edit().putString(PREFERRED_VARIANT_KEY, model.id).apply()
+      host.selectSpeechModel(SpeechModel.fromId(trimmed) ?: SpeechModel.BASE)
     }
   }
 
-  private fun readSetting(key: String, allowed: Set<String>, defaultValue: String): String {
-    val raw = prefs.getString(key, null)
-    return if (raw != null && raw in allowed) raw else defaultValue
-  }
+  /** As iOS: an unknown or missing id means Base. */
+  private fun model(variant: String?): SpeechModel = SpeechModel.fromId(variant) ?: SpeechModel.BASE
 
-  private fun writeSetting(value: String, key: String, allowed: Set<String>, defaultValue: String) {
-    val stored = if (value in allowed) value else defaultValue
-    prefs.edit().putString(key, stored).apply()
+  private suspend fun requestMicrophonePermission() {
+    val permissions = appContext.permissions ?: return
+    suspendCancellableCoroutine { continuation ->
+      try {
+        permissions.askForPermissions(
+          PermissionsResponseListener { if (continuation.isActive) continuation.resume(Unit) },
+          Manifest.permission.RECORD_AUDIO,
+        )
+      } catch (_: IllegalStateException) {
+        // No Activity, or another request (the launch prompt) is showing.
+        continuation.resume(Unit)
+      }
+    }
+    host.readiness.publish()
   }
-
-  private fun sendFormattingSettingsChange() {
-    sendEvent(
-      "onFormattingSettingsChange",
-      mapOf("model" to readSetting(FORMATTING_MODEL_KEY, FORMATTING_MODELS, "off")),
-    )
-  }
-
-  private fun blockedReadiness(): Map<String, Any?> = mapOf(
-    "blocked" to true,
-    "reason" to "weightsMissing",
-    "message" to "Dictation is not available on Android yet.",
-  )
 
   private fun formattingModelStatus(): Map<String, Any?> = mapOf(
     "ready" to false,
@@ -207,19 +224,52 @@ class CodictateDictationModule : Module() {
     "path" to null,
   )
 
+  /** The Host's reports as the JS events iOS sends. */
+  private inner class Forwarder : HostListener {
+    override fun onDictationStateChange(phase: String, error: String?) {
+      val payload = mutableMapOf<String, Any?>("phase" to phase)
+      if (error != null) payload["error"] = error
+      sendEvent("onStateChange", payload)
+    }
+
+    override fun onTranscript(transcript: String, source: String) {
+      // Keyboard turns insert in the keyboard; only in-app turns reach the app's draft.
+      if (source != DictationSource.HOST) return
+      sendEvent("onTranscript", mapOf("transcript" to transcript))
+      // JS received it live and inserts it, so it is delivered: clear it, or the
+      // foreground flush (`consumeTranscript`) would insert the same text again.
+      if (jsObserving) host.recorder.consumeTranscript()
+    }
+
+    override fun onDictationFailed(message: String) {
+      sendEvent("onError", mapOf("message" to message))
+    }
+
+    override fun onModelProgress(model: SpeechModel, progress: Double) {
+      sendEvent("onModelProgress", mapOf("variant" to model.id, "progress" to progress))
+    }
+
+    override fun onModelDownloadEnded(model: SpeechModel) {
+      sendEvent("onModelDownloadEnded", mapOf("variant" to model.id))
+    }
+
+    override fun onReadinessChange(readiness: DictationReadinessState) {
+      sendEvent(READINESS_EVENT_NAME, readiness.toMap())
+    }
+
+    override fun onPreferredModelChange(model: SpeechModel) {
+      sendEvent("onPreferredModelChange", mapOf("variant" to model.id))
+    }
+
+    override fun onFormattingSettingsChange(formattingModel: String) {
+      sendEvent("onFormattingSettingsChange", mapOf("model" to formattingModel))
+    }
+  }
+
   private companion object {
-    const val PREFS_NAME = "app.codictate"
+    /** The JS event name is the iOS notification's name, on purpose. */
     const val READINESS_EVENT_NAME = "codictate.readiness.changed"
-    const val PREFERRED_VARIANT_KEY = "preferredModelVariant"
-    const val TRANSCRIPTION_LANGUAGE_KEY = "transcriptionLanguageId"
-    const val FORMATTING_MODEL_KEY = "formattingModel"
-    const val FORMATTING_STYLE_KEY = "formattingStyle"
-    const val FORMATTING_CONTEXT_KEY = "formattingContext"
     const val FORMATTING_MODEL_BYTE_COUNT = 484_219_808L
     const val DEFAULT_WARM_DURATION_SECONDS = 60
-
-    val FORMATTING_MODELS = setOf("off", "s1-mini")
-    val FORMATTING_STYLES = setOf("casual", "semi-casual", "semi-formal", "formal")
-    val FORMATTING_CONTEXTS = setOf("general", "email")
   }
 }

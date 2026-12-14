@@ -5,8 +5,9 @@
 // tree) both read this file, so the fetched artifact and the linked artifact
 // cannot drift apart.
 //
-// crispasr is a prebuilt release asset verified by sha256; nothing is built
-// from source. See docs/adr/0001-crispasr-as-the-ios-asr-harness.md for why.
+// On iOS crispasr is a prebuilt release asset verified by sha256; nothing is
+// built from source. See docs/adr/0001-crispasr-as-the-ios-asr-harness.md for
+// why. Android builds its own (see the Android section at the end, ADR-0006).
 
 /**
  * CrispASR, the iOS ASR Harness. The same tag the desktop app pins (both moved
@@ -175,3 +176,47 @@ export const ONNXRUNTIME_SYSTEM_FRAMEWORKS = [
 export const ONNXRUNTIME_VENDOR_DIR = "vendors/onnxruntime";
 export const ONNXRUNTIME_VENDOR_XCFRAMEWORK = `${ONNXRUNTIME_VENDOR_DIR}/${ONNXRUNTIME_XCFRAMEWORK_NAME}`;
 export const ONNXRUNTIME_VENDOR_VERSION_STAMP = `${ONNXRUNTIME_VENDOR_DIR}/.version`;
+
+// -- Android -----------------------------------------------------------------
+//
+// crispasr on Android is our own NDK build (docs/adr/0006): one self-contained
+// `libcodictate_crispasr.so` per ABI with ggml and libc++ linked in privately,
+// exporting only `whisper_*` and `cohere_*`. scripts/build-crispasr-android.sh
+// builds it from the same tag as iOS (CRISPASR_VERSION); the zip lives on a
+// vendor-scoped prerelease of this repo and scripts/fetch-crispasr-android.ts
+// extracts it into vendors/android/, where the Expo module's CMakeLists
+// (modules/codictate-dictation/android/src/main/cpp/) imports it.
+// To bump: change the tag and commits in the build script, run it, upload the
+// zip (and the unstripped .so.gz) to a new
+// `vendor-crispasr-android-<tag>[-<suffix>]` prerelease, then update these pins.
+
+/** The only ABI built; ADR-0006. Matches the module's `abiFilters`. */
+export const ANDROID_ABIS = ["arm64-v8a"] as const;
+
+export const ANDROID_VENDOR_DIR = "vendors/android";
+
+export const CRISPASR_ANDROID_RELEASE_TAG = `vendor-crispasr-android-${CRISPASR_VERSION}`;
+export const CRISPASR_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${CRISPASR_ANDROID_RELEASE_TAG}`;
+export const CRISPASR_ANDROID_ARCHIVE: VendorArchive = {
+  asset: `crispasr-${CRISPASR_VERSION}-android-arm64-v8a.zip`,
+  sha256: "521d2b75bc375ccfca9f6586b732b7e591c59cf03dae49c6229988319d59fefd",
+};
+export const CRISPASR_ANDROID_LIBRARY = "libcodictate_crispasr.so";
+/** The headers the JNI includes, under `vendors/android/include/crispasr/`. */
+export const CRISPASR_ANDROID_HEADERS = [
+  "crispasr.h",
+  "cohere.h",
+  "cohere_v2.h",
+  "ggml.h",
+  "ggml-cpu.h",
+  "ggml-backend.h",
+  "ggml-alloc.h",
+] as const;
+export const CRISPASR_ANDROID_INCLUDE_DIR = `${ANDROID_VENDOR_DIR}/include/crispasr`;
+/**
+ * Our own build, so a rebuild could replace it under the same tag. Stamping the
+ * digest as well as the tag makes a re-pin refetch. vendors/android/ is shared
+ * with the other Android engines, so each one has its own stamp.
+ */
+export const CRISPASR_ANDROID_VENDOR_VERSION_STAMP = `${ANDROID_VENDOR_DIR}/.crispasr-version`;
+export const CRISPASR_ANDROID_STAMP = `${CRISPASR_VERSION} ${CRISPASR_ANDROID_ARCHIVE.sha256}`;

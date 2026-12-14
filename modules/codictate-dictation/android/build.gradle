@@ -6,10 +6,35 @@ plugins {
 group = 'app.codictate.dictation'
 version = '0.0.1'
 
+// The engines' prebuilt libraries, fetched by `bun run fetch-crispasr-android`
+// (chained by `prebuild:android`) into <project root>/vendors/android/. The
+// app's Gradle root is <project root>/android/.
+def codictateVendorAndroidDir = new File(rootProject.projectDir, "../vendors/android").canonicalPath
+
 android {
   namespace "app.codictate.dictation"
+  // NDK r27b: the version the engines in vendors/android/ are built with.
+  ndkVersion "27.1.12297006"
   defaultConfig {
     versionCode 1
     versionName "0.0.1"
+    ndk {
+      // ADR-0006: the engines are built for arm64-v8a only.
+      abiFilters "arm64-v8a"
+    }
+    externalNativeBuild {
+      cmake {
+        arguments "-DANDROID_STL=c++_static",
+          "-DCODICTATE_VENDOR_ANDROID_DIR=${codictateVendorAndroidDir}"
+      }
+    }
+  }
+  // Compiles only the thin JNI wrapper (src/main/cpp/). It links the IMPORTED
+  // libcodictate_crispasr.so, and AGP packages both into the APK.
+  externalNativeBuild {
+    cmake {
+      path "src/main/cpp/CMakeLists.txt"
+      version "3.22.1"
+    }
   }
 }
