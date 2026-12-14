@@ -2,6 +2,7 @@ package app.codictate.dictation.host
 
 import app.codictate.dictation.SpeechEngine
 import app.codictate.dictation.SpeechModel
+import app.codictate.dictation.engine.CohereTranscribeEngine
 import app.codictate.dictation.engine.TranscriptionEngine
 import app.codictate.dictation.engine.WhisperEngine
 
@@ -19,6 +20,8 @@ internal object EngineFactory {
   private val providers: Map<SpeechEngine, EngineProvider> = mapOf(
     // Whisper base and base.en, on crispasr's whisper backend.
     SpeechEngine.WHISPER to EngineProvider { path -> WhisperEngine(path) },
+    // Cohere Transcribe 2 Nano, on crispasr's cohere_v2 backend.
+    SpeechEngine.COHERE_TRANSCRIBE to EngineProvider { path -> CohereTranscribeEngine(path) },
   )
 
   fun supports(model: SpeechModel): Boolean = providers.containsKey(model.engine)

@@ -13,6 +13,8 @@ import type { TextInputSelectionChangeEvent } from 'react-native'
 import { appColors, appFontFamily, appFontSize } from '@/constants/AppColors'
 
 const INPUT_ACCESSORY_ID = 'dictation-composer'
+/** InputAccessoryView is iOS-only; Android's Back key already hides the keyboard. */
+const HAS_INPUT_ACCESSORY = process.env.EXPO_OS === 'ios'
 
 type TextSelection = {
   start: number
@@ -56,7 +58,9 @@ export function CardDictationComposer(props: CardDictationComposerProps) {
           style={styles.input}
           textAlignVertical="top"
           autoCorrect
-          inputAccessoryViewID={INPUT_ACCESSORY_ID}
+          inputAccessoryViewID={
+            HAS_INPUT_ACCESSORY ? INPUT_ACCESSORY_ID : undefined
+          }
         />
 
         <View style={styles.actions}>
@@ -81,17 +85,19 @@ export function CardDictationComposer(props: CardDictationComposerProps) {
         </View>
       </View>
 
-      <InputAccessoryView nativeID={INPUT_ACCESSORY_ID}>
-        <View style={styles.accessoryBar}>
-          <Pressable
-            onPress={Keyboard.dismiss}
-            style={styles.doneButton}
-            hitSlop={8}
-          >
-            <Text style={styles.doneLabel}>Done</Text>
-          </Pressable>
-        </View>
-      </InputAccessoryView>
+      {HAS_INPUT_ACCESSORY ? (
+        <InputAccessoryView nativeID={INPUT_ACCESSORY_ID}>
+          <View style={styles.accessoryBar}>
+            <Pressable
+              onPress={Keyboard.dismiss}
+              style={styles.doneButton}
+              hitSlop={8}
+            >
+              <Text style={styles.doneLabel}>Done</Text>
+            </Pressable>
+          </View>
+        </InputAccessoryView>
+      ) : null}
     </>
   )
 }

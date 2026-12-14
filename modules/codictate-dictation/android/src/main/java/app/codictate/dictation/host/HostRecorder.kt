@@ -143,13 +143,16 @@ class HostRecorder internal constructor(
       return
     }
     recorder = wav
-    router.warmUpForRecording(settings.preferredModel)
 
     phase = DictationPhase.RECORDING
     notifyPhase(DictationPhase.RECORDING)
     main.removeCallbacks(autoStop)
     main.postDelayed(autoStop, AUTO_STOP_AFTER_MS)
     Log.i(TAG, "Recording to ${file.absolutePath}")
+    // After the recording is under way and announced: the Speech Model loads while the
+    // user speaks, and the transcription at stop waits for that load instead of starting
+    // its own.
+    router.warmUpForRecording(settings.preferredModel)
   }
 
   private fun stopOnMain() {

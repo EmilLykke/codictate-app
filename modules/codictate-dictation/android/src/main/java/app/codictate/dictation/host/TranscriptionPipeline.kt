@@ -59,7 +59,15 @@ class TranscriptionPipeline(
     } catch (error: Throwable) {
       return Outcome.Failed(error)
     }
-    if (rawText.isEmpty()) return Outcome.NoSpeech
+    if (rawText.isEmpty() || NON_SPEECH.matches(rawText)) return Outcome.NoSpeech
     return Outcome.Text(format(rawText, languageId))
+  }
+
+  private companion object {
+    /**
+     * A transcript made only of Whisper's non-speech tags, such as `[BLANK_AUDIO]` or
+     * `(silence)`: the Speech Model heard no words, so nothing is delivered.
+     */
+    val NON_SPEECH = Regex("""^(\s*[\[(][^\])]*[\])]\s*)+$""")
   }
 }

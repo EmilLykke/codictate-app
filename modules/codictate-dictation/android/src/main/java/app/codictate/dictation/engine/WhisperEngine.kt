@@ -12,8 +12,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Whisper on crispasr's whisper backend, the Android counterpart of
- * `targets/codictateapp/WhisperEngine.swift` + `WhisperBridge.mm`. Runs `ggml-base-q5_1.bin`
- * or `ggml-base.en-q5_1.bin` on the CPU (ADR-0006: no GPU backend on Android).
+ * `targets/codictateapp/WhisperEngine.swift` + `WhisperBridge.mm`. Runs `ggml-base-q8_0.bin`
+ * or `ggml-base.en-q8_0.bin` (iOS: q5_1) on the CPU (ADR-0006: no GPU backend on Android).
  *
  * The model loads on the first [warmUp] or [transcribe], on [Dispatchers.IO]; decoding runs
  * on [Dispatchers.Default]. Calls are serialized, so a [warmUp] still loading when
@@ -124,8 +124,16 @@ class WhisperEngine(private val modelPath: String) : TranscriptionEngine {
         const val TAG = "CrispAsr"
         const val RELEASED = "The Whisper engine was released."
 
-        /** WhisperBridge.mm decodes with 4 threads; never more than the phone has cores. */
-        val THREADS = minOf(4, Runtime.getRuntime().availableProcessors())
+        /**
+         * All cores but two, between 4 (iOS's WhisperBridge.mm count, or every core of a
+         * smaller phone) and 8. On the moto g06 power (2x A75 + 6x A55) 6 threads are 25-30%
+         * faster than 4. 8 were a little faster again on an idle phone, but ggml's threads
+         * wait for each other at every step, so with any other app busy a decode at 8 took
+         * 5-7x longer; two spare cores keep that from happening.
+         */
+        val THREADS = Runtime.getRuntime().availableProcessors().let { cores ->
+            (cores - 2).coerceIn(minOf(cores, 4), 8)
+        }
     }
 }
 

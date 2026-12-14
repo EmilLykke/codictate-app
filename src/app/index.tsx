@@ -68,6 +68,18 @@ export default function Index() {
   )
 }
 
+/**
+ * The draft outlives DictationScreen, which can unmount while the JS runtime and the Host's
+ * Dictation turn live on: on Android, Back finishes the Activity (and unmounts the whole
+ * tree) when its task was not opened from the launcher, and on both platforms the screen
+ * gives way to SetupScreen whenever the Speech Model is not ready. Kept in component state
+ * only, the draft came back empty and a turn in flight landed in it alone.
+ */
+let keptDraft: { text: string; selection: TextSelection } = {
+  text: '',
+  selection: { start: 0, end: 0 },
+}
+
 function DictationScreen() {
   const insets = useSafeAreaInsets()
   const warmSession = useWarmSession()
@@ -78,11 +90,10 @@ function DictationScreen() {
   const formatting = useFormattingSettings()
   const { dictState, transcript, dictError, start, stop, clear } =
     useRealtimeDictation()
-  const [draft, setDraft] = useState('')
-  const [selection, setSelection] = useState<TextSelection>({
-    start: 0,
-    end: 0,
-  })
+  const [draft, setDraft] = useState(() => keptDraft.text)
+  const [selection, setSelection] = useState<TextSelection>(
+    () => keptDraft.selection
+  )
   const [modelSheetVisible, setModelSheetVisible] = useState(false)
   const [languageSheetVisible, setLanguageSheetVisible] = useState(false)
   const isRecording = dictState === 'recording'
@@ -95,6 +106,10 @@ function DictationScreen() {
       start()
     }
   }
+
+  useEffect(() => {
+    keptDraft = { text: draft, selection }
+  }, [draft, selection])
 
   useEffect(() => {
     if (!transcript) return
@@ -134,7 +149,8 @@ function DictationScreen() {
           styles.dictationRoot,
           { paddingBottom: Math.max(insets.bottom, 12) },
         ]}
-        behavior={process.env.EXPO_OS === 'ios' ? 'padding' : undefined}
+        // Android draws edge to edge, so the window does not resize for the keyboard.
+        behavior={process.env.EXPO_OS === 'ios' ? 'padding' : 'height'}
       >
         <ModelLanguageChips
           modelVariant={modelMgmt.preferredVariant}

@@ -45,13 +45,20 @@ class TranscriptionRouter internal constructor(
   }
 
   /**
-   * Starts loading the Speech Model when recording starts, so the load runs while the user
-   * speaks, for the engines iOS warms (Parakeet V3, Fluid Speech Pro and ekko). Whisper,
-   * hviske and Cohere Transcribe are not warmed. Fire-and-forget.
+   * Starts loading the selected Speech Model when recording starts, so the load runs while
+   * the user speaks: the engines iOS warms (Parakeet V3, Fluid Speech Pro and ekko) and,
+   * unlike iOS, Whisper, whose load on a phone's CPU would otherwise add to the wait after
+   * every first turn. hviske and Cohere Transcribe are not warmed.
+   *
+   * Fire-and-forget: it returns at once and touches the disk only on [scope]. It runs under
+   * [mutex], so a [transcribe] of the same turn waits for it rather than loading again, and
+   * [engineFor] frees the other Speech Model on the same engine (Base or Base.en), so only
+   * the selected one is held.
    */
   fun warmUpForRecording(model: SpeechModel) {
-    if (model.engine !in WARMED_ENGINES || !EngineFactory.supports(model) || !models.isReady(model)) return
+    if (model.engine !in WARMED_ENGINES || !EngineFactory.supports(model)) return
     scope.launch {
+      if (!models.isReady(model)) return@launch
       try {
         mutex.withLock { engineFor(model).warmUp() }
       } catch (error: kotlinx.coroutines.CancellationException) {
@@ -98,7 +105,7 @@ class TranscriptionRouter internal constructor(
 
   private companion object {
     const val TAG = "CodictateRouter"
-    val WARMED_ENGINES = setOf(SpeechEngine.PARAKEET, SpeechEngine.EKKO)
+    val WARMED_ENGINES = setOf(SpeechEngine.PARAKEET, SpeechEngine.EKKO, SpeechEngine.WHISPER)
     val MEMORY_PRESSURE_RELEASED = setOf(SpeechEngine.EKKO, SpeechEngine.PARAKEET, SpeechEngine.COHERE_TRANSCRIBE)
   }
 }

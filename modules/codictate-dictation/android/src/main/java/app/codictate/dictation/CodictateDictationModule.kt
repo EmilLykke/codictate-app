@@ -41,7 +41,7 @@ class CodictateDictationModule : Module() {
 
   private var listener: HostListener? = null
 
-  /** Whether JS is subscribed to this module's events, so a sent event reaches the draft. */
+  /** Whether JS listens for `onTranscript`, so a sent transcript reaches the draft. */
   @Volatile private var jsObserving = false
 
   override fun definition() = ModuleDefinition {
@@ -60,8 +60,8 @@ class CodictateDictationModule : Module() {
       READINESS_EVENT_NAME,
     )
 
-    OnStartObserving { jsObserving = true }
-    OnStopObserving { jsObserving = false }
+    OnStartObserving("onTranscript") { jsObserving = true }
+    OnStopObserving("onTranscript") { jsObserving = false }
 
     OnCreate {
       val host = host
