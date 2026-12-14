@@ -1,4 +1,4 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LanguagePickerContent } from '@/components/Settings/ScreenLanguagePicker'
@@ -28,10 +28,9 @@ export function LanguageSwitcherSheet({ visible, onClose }: Props) {
         <View style={styles.header}>
           <Text style={styles.title}>Language</Text>
           <Pressable onPress={onClose} style={styles.closeHit}>
-            <Image
-              source="sf:xmark.circle.fill"
+            <SystemIcon
+              name="xmark.circle.fill"
               style={styles.closeIcon}
-              contentFit="contain"
               tintColor="rgba(255,255,255,0.4)"
             />
           </Pressable>

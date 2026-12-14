@@ -1,5 +1,5 @@
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ReactNode } from 'react'
@@ -32,10 +32,9 @@ export function FormattingBar({ settings }: Props) {
         accessibilityLabel={`Formatting: ${value}. Opens formatting options.`}
       >
         <BarShell>
-          <Image
-            source="sf:wand.and.stars"
+          <SystemIcon
+            name="wand.and.stars"
             style={styles.icon}
-            contentFit="contain"
             tintColor={appColors.foreground}
           />
           <Text style={styles.title} numberOfLines={1}>
@@ -44,10 +43,9 @@ export function FormattingBar({ settings }: Props) {
           <Text style={styles.value} numberOfLines={1}>
             {value}
           </Text>
-          <Image
-            source="sf:chevron.right"
+          <SystemIcon
+            name="chevron.right"
             style={styles.chevron}
-            contentFit="contain"
             tintColor={appColors.foregroundSubtle}
           />
         </BarShell>

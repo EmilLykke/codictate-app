@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { useRouter } from 'expo-router'
 import { Pressable, StyleSheet } from 'react-native'
 import { appColors } from '@/constants/AppColors'
@@ -16,11 +16,10 @@ export function ButtonHeaderBack() {
       accessibilityLabel="Back"
       accessibilityRole="button"
     >
-      <Image
-        source="sf:chevron.left"
+      <SystemIcon
+        name="chevron.left"
         style={styles.icon}
         tintColor={appColors.foreground}
-        contentFit="contain"
       />
     </Pressable>
   )

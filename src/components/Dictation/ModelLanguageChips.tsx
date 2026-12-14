@@ -36,13 +36,13 @@ export function ModelLanguageChips({
     <View style={styles.row}>
       <GlassChip
         onPress={onModelPress}
-        icon="sf:cpu"
+        icon="cpu"
         label={modelLabel}
         accessibilityLabel={`Model: ${modelLabel}`}
       />
       <GlassChip
         onPress={onLanguagePress}
-        icon={languageLocked ? 'sf:lock' : 'sf:globe'}
+        icon={languageLocked ? 'lock' : 'globe'}
         label={languageLabel}
         accessibilityLabel={
           languageLocked

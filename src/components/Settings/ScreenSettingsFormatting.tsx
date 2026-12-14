@@ -1,4 +1,4 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { Pressable, Text, View } from 'react-native'
 import { appColors } from '@/constants/AppColors'
 import {
@@ -58,10 +58,9 @@ function TileGroup<T extends string>({
                 </Text>
               </View>
               {isSelected ? (
-                <Image
-                  source="sf:checkmark.circle.fill"
+                <SystemIcon
+                  name="checkmark.circle.fill"
                   style={styles.modelCheckIcon}
-                  contentFit="contain"
                   tintColor={appColors.foreground}
                 />
               ) : null}
@@ -137,10 +136,9 @@ function FormattingModelSection({
             </Pressable>
             <View style={styles.modelCheckWrap}>
               {isSelected ? (
-                <Image
-                  source="sf:checkmark.circle.fill"
+                <SystemIcon
+                  name="checkmark.circle.fill"
                   style={styles.modelCheckIcon}
-                  contentFit="contain"
                   tintColor={appColors.foreground}
                 />
               ) : null}

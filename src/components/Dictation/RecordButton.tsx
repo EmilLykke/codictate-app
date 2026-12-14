@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { ActivityIndicator, Pressable, StyleSheet } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import type { DictationState } from '@/hooks/whisper/use-realtime-dictation'
@@ -89,10 +89,9 @@ export function RecordButton({
         {isProcessing ? (
           <ActivityIndicator color="rgba(255,255,255,0.6)" size="small" />
         ) : (
-          <Image
-            source={isRecording ? 'sf:stop.fill' : 'sf:microphone.fill'}
+          <SystemIcon
+            name={isRecording ? 'stop.fill' : 'microphone.fill'}
             style={styles.icon}
-            contentFit="contain"
             tintColor={isRecording ? '#fff' : 'rgba(255,255,255,0.85)'}
           />
         )}

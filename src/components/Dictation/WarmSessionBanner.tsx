@@ -1,4 +1,4 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { appColors, appFontFamily } from '@/constants/AppColors'
@@ -14,10 +14,9 @@ export function WarmSessionBanner({ onEnd }: Props) {
       exiting={FadeOut.duration(200)}
       style={styles.banner}
     >
-      <Image
-        source="sf:antenna.radiowaves.left.and.right"
+      <SystemIcon
+        name="antenna.radiowaves.left.and.right"
         style={styles.icon}
-        contentFit="contain"
         tintColor={appColors.foreground}
       />
       <Text style={styles.label}>Keyboard session active</Text>

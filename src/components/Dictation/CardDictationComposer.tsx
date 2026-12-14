@@ -1,4 +1,5 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
+import type { SystemIconName } from '@/constants/system-icons'
 import {
   InputAccessoryView,
   Keyboard,
@@ -60,19 +61,19 @@ export function CardDictationComposer(props: CardDictationComposerProps) {
 
         <View style={styles.actions}>
           <ActionButton
-            icon="sf:doc.on.doc"
+            icon="doc.on.doc"
             label="Copy"
             onPress={onCopyPress}
             tintColor="rgba(255,255,255,0.72)"
           />
           <ActionButton
-            icon="sf:square.and.arrow.up"
+            icon="square.and.arrow.up"
             label="Share"
             onPress={onSharePress}
             tintColor="rgba(255,255,255,0.72)"
           />
           <ActionButton
-            icon="sf:trash"
+            icon="trash"
             label="Clear"
             onPress={onClearPress}
             tintColor="rgba(255,255,255,0.52)"
@@ -96,7 +97,7 @@ export function CardDictationComposer(props: CardDictationComposerProps) {
 }
 
 type ActionButtonProps = {
-  icon: string
+  icon: SystemIconName
   label: string
   onPress: () => void
   tintColor: string
@@ -113,12 +114,7 @@ function ActionButton(props: ActionButtonProps) {
         pressed && styles.actionButtonPressed,
       ]}
     >
-      <Image
-        source={icon}
-        style={styles.actionIcon}
-        contentFit="contain"
-        tintColor={tintColor}
-      />
+      <SystemIcon name={icon} style={styles.actionIcon} tintColor={tintColor} />
       <Text style={styles.actionLabel} selectable>
         {label}
       </Text>

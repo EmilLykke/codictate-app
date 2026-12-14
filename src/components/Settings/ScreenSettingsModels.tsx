@@ -1,4 +1,4 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { appColors, appFontFamily } from '@/constants/AppColors'
 import {
@@ -98,10 +98,9 @@ export function ModelListContent({
             </Pressable>
             <View style={styles.modelCheckWrap}>
               {active ? (
-                <Image
-                  source="sf:checkmark.circle.fill"
+                <SystemIcon
+                  name="checkmark.circle.fill"
                   style={styles.modelCheckIcon}
-                  contentFit="contain"
                   tintColor={appColors.foreground}
                 />
               ) : null}

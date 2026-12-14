@@ -1,12 +1,13 @@
 import { GlassView, isGlassEffectAPIAvailable } from 'expo-glass-effect'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
+import type { SystemIconName } from '@/constants/system-icons'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ReactNode } from 'react'
 import { appColors, appFontFamily } from '@/constants/AppColors'
 
 type GlassChipProps = {
   onPress: () => void
-  icon: string
+  icon: SystemIconName
   label: string
   accessibilityLabel: string
 }
@@ -20,19 +21,17 @@ export function GlassChip({
 }: GlassChipProps) {
   const content = (
     <>
-      <Image
-        source={icon}
+      <SystemIcon
+        name={icon}
         style={chipStyles.icon}
-        contentFit="contain"
         tintColor={appColors.foreground}
       />
       <Text style={chipStyles.label} numberOfLines={1}>
         {label}
       </Text>
-      <Image
-        source="sf:chevron.up.chevron.down"
+      <SystemIcon
+        name="chevron.up.chevron.down"
         style={chipStyles.chevron}
-        contentFit="contain"
         tintColor={appColors.foregroundSubtle}
       />
     </>

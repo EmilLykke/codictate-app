@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router'
 import * as Haptics from 'expo-haptics'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { useCallback, useState } from 'react'
 import { Alert, Linking, Pressable, Text, View } from 'react-native'
 import { appColors } from '@/constants/AppColors'
@@ -46,10 +46,9 @@ export function SettingsHubActionButtonSection() {
         accessibilityRole="button"
         accessibilityLabel="Add Codictate Action Button shortcut"
       >
-        <Image
-          source="sf:square.and.arrow.down"
+        <SystemIcon
+          name="square.and.arrow.down"
           style={styles.shortcutIcon}
-          contentFit="contain"
           tintColor="#000000"
         />
         <Text style={styles.shortcutButtonText}>
@@ -93,10 +92,9 @@ export function SettingsHubKeyboardSection() {
         accessibilityRole="button"
         accessibilityLabel="Open Settings app"
       >
-        <Image
-          source="sf:keyboard"
+        <SystemIcon
+          name="keyboard"
           style={styles.shortcutIcon}
-          contentFit="contain"
           tintColor="#000000"
         />
         <Text style={styles.shortcutButtonText}>Open Settings</Text>
@@ -147,10 +145,9 @@ export function SettingsHubWarmSessionSection() {
                 {option.label}
               </Text>
               {selected ? (
-                <Image
-                  source="sf:checkmark.circle.fill"
+                <SystemIcon
+                  name="checkmark.circle.fill"
                   style={styles.modelCheckIcon}
-                  contentFit="contain"
                   tintColor={appColors.foreground}
                 />
               ) : null}
@@ -168,10 +165,9 @@ export function SettingsHubWarmSessionSection() {
           accessibilityRole="button"
           accessibilityLabel="End keyboard session"
         >
-          <Image
-            source="sf:xmark.circle"
+          <SystemIcon
+            name="xmark.circle"
             style={styles.shortcutIcon}
-            contentFit="contain"
             tintColor="#000000"
           />
           <Text style={styles.shortcutButtonText}>End keyboard session</Text>

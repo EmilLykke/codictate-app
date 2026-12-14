@@ -1,4 +1,4 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import {
@@ -253,10 +253,9 @@ function ErrorScreen({
 }) {
   return (
     <View style={styles.centeredFill}>
-      <Image
-        source="sf:exclamationmark.triangle"
+      <SystemIcon
+        name="exclamationmark.triangle"
         style={styles.errorIcon}
-        contentFit="contain"
         tintColor="rgba(255,255,255,0.4)"
       />
       <Text style={styles.errorTitle} selectable>

@@ -1,5 +1,5 @@
 import type { DictationReadiness } from 'codictate-dictation'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { StyleSheet, Text, View } from 'react-native'
 import { appFontFamily } from '@/constants/AppColors'
 
@@ -17,10 +17,9 @@ export function DictationReadinessBanner({
 
   return (
     <View style={styles.banner} accessibilityRole="alert">
-      <Image
-        source="sf:exclamationmark.triangle.fill"
+      <SystemIcon
+        name="exclamationmark.triangle.fill"
         style={styles.icon}
-        contentFit="contain"
         tintColor="#FBBF24"
       />
       <Text style={styles.message} selectable>

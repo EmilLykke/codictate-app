@@ -1,4 +1,4 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { Link, type Href } from 'expo-router'
 import { Platform, Pressable, Text, View } from 'react-native'
 import { labelForTranscriptionLanguageId } from '@/constants/transcription-languages'
@@ -54,10 +54,9 @@ export function ScreenSettingsHub() {
                 {labelForTranscriptionLanguageId(effectiveLanguageId)}
               </Text>
             </View>
-            <Image
-              source="sf:chevron.right"
+            <SystemIcon
+              name="chevron.right"
               style={styles.chevron}
-              contentFit="contain"
               tintColor={appColors.foregroundSubtle}
             />
           </Pressable>
@@ -73,10 +72,9 @@ export function ScreenSettingsHub() {
                 Download and choose ASR model
               </Text>
             </View>
-            <Image
-              source="sf:chevron.right"
+            <SystemIcon
+              name="chevron.right"
               style={styles.chevron}
-              contentFit="contain"
               tintColor={appColors.foregroundSubtle}
             />
           </Pressable>
@@ -93,10 +91,9 @@ export function ScreenSettingsHub() {
                   Optional on-device English cleanup
                 </Text>
               </View>
-              <Image
-                source="sf:chevron.right"
+              <SystemIcon
+                name="chevron.right"
                 style={styles.chevron}
-                contentFit="contain"
                 tintColor={appColors.foregroundSubtle}
               />
             </Pressable>
@@ -114,10 +111,9 @@ export function ScreenSettingsHub() {
                 Transcribe, S1-mini
               </Text>
             </View>
-            <Image
-              source="sf:chevron.right"
+            <SystemIcon
+              name="chevron.right"
               style={styles.chevron}
-              contentFit="contain"
               tintColor={appColors.foregroundSubtle}
             />
           </Pressable>

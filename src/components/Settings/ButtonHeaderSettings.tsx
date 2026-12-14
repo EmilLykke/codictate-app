@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { useRouter } from 'expo-router'
 import { Pressable, StyleSheet } from 'react-native'
 
@@ -15,12 +15,7 @@ export function ButtonHeaderSettings() {
       accessibilityLabel="Settings"
       accessibilityRole="button"
     >
-      <Image
-        source="sf:gearshape"
-        style={styles.icon}
-        tintColor="#FFFFFF"
-        contentFit="contain"
-      />
+      <SystemIcon name="gearshape" style={styles.icon} tintColor="#FFFFFF" />
     </Pressable>
   )
 }

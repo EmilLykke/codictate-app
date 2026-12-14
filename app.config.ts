@@ -33,6 +33,8 @@ const config: ExpoConfig = {
     },
   },
   android: {
+    package: "app.codictate",
+    permissions: ["android.permission.RECORD_AUDIO"],
     adaptiveIcon: {
       backgroundColor: "#000000",
       foregroundImage: "./assets/images/icon.png",

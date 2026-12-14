@@ -1,4 +1,4 @@
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import {
   Modal,
   Pressable,
@@ -37,10 +37,9 @@ export function FormattingSheet({ visible, onClose, settings }: Props) {
         <View style={styles.header}>
           <Text style={styles.title}>Formatting</Text>
           <Pressable onPress={onClose} style={styles.closeHit}>
-            <Image
-              source="sf:xmark.circle.fill"
+            <SystemIcon
+              name="xmark.circle.fill"
               style={styles.closeIcon}
-              contentFit="contain"
               tintColor="rgba(255,255,255,0.4)"
             />
           </Pressable>

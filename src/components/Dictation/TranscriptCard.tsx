@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
-import { Image } from 'expo-image'
+import { SystemIcon } from '@/components/SystemIcon'
 import { useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { appColors, appFontFamily, appFontSize } from '@/constants/AppColors'
@@ -56,10 +56,9 @@ export function TranscriptCard({ transcript, onClear }: TranscriptCardProps) {
             }
             accessibilityRole="button"
           >
-            <Image
-              source={copied ? 'sf:checkmark' : 'sf:doc.on.doc'}
+            <SystemIcon
+              name={copied ? 'checkmark' : 'doc.on.doc'}
               style={styles.actionIcon}
-              contentFit="contain"
               tintColor={copied ? '#4ADE80' : 'rgba(255,255,255,0.65)'}
             />
           </Pressable>
@@ -72,10 +71,9 @@ export function TranscriptCard({ transcript, onClear }: TranscriptCardProps) {
             accessibilityLabel="Clear transcript"
             accessibilityRole="button"
           >
-            <Image
-              source="sf:trash"
+            <SystemIcon
+              name="trash"
               style={styles.actionIcon}
-              contentFit="contain"
               tintColor="rgba(255,255,255,0.45)"
             />
           </Pressable>
