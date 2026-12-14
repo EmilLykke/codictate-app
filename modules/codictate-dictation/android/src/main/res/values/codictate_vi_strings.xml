@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Voice input (voiceinput/): its name in Settings' voice input and speech recognizer lists. -->
+  <string name="codictate_vi_label" translatable="false">Codictate</string>
+  <!-- The Codictate keyboard's voice subtype, which other keyboards' mic keys switch to. -->
+  <string name="codictate_vi_subtype" translatable="false">Voice input</string>
+</resources>

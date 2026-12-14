@@ -14,6 +14,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import app.codictate.dictation.R
 import app.codictate.dictation.SpeechModel
 import app.codictate.dictation.host.CodictateHost
@@ -23,6 +24,7 @@ import app.codictate.dictation.host.DictationReadinessState
 import app.codictate.dictation.host.DictationSource
 import app.codictate.dictation.host.EngineFactory
 import app.codictate.dictation.host.HostListener
+import app.codictate.dictation.voiceinput.VoiceInputMethod
 
 /**
  * The Codictate keyboard (ADR-0005): an input method inside the Host's process. A Dictation
@@ -40,6 +42,13 @@ class CodictateKeyboardService : InputMethodService() {
   private val host by lazy { CodictateHost.get(this) }
   private val main = Handler(Looper.getMainLooper())
   private var keyboard: CodictateKeyboardView? = null
+
+  /**
+   * Voice input: started with its `voice` subtype (another keyboard's mic key), the service
+   * shows [VoiceInputMethod]'s panel instead of the keys.
+   */
+  private var voiceInput: VoiceInputMethod? = null
+  private var inVoiceMode = false
 
   private var viewState: KeyboardViewState = KeyboardViewState.Idle
     set(value) {
@@ -125,13 +134,27 @@ class CodictateKeyboardService : InputMethodService() {
     override fun onPanelTouchDown() = this@CodictateKeyboardService.onPanelTouchDown()
   }
 
+  /** A Quick Settings tile turn's text goes into this field while the keys show, as on iOS. */
+  private val intentTextReceiver: (String) -> Boolean = { text ->
+    if (!inVoiceMode && isInputViewShown && currentInputConnection != null) {
+      insertDictation(text)
+      true
+    } else {
+      false
+    }
+  }
+
   override fun onCreate() {
     super.onCreate()
     host.events.addListener(listener)
+    host.recorder.intentTextReceiver = intentTextReceiver
   }
 
   override fun onDestroy() {
     host.events.removeListener(listener)
+    if (host.recorder.intentTextReceiver === intentTextReceiver) host.recorder.intentTextReceiver = null
+    voiceInput?.destroy()
+    voiceInput = null
     cancelOwnTurn()
     main.removeCallbacksAndMessages(null)
     super.onDestroy()
@@ -139,6 +162,12 @@ class CodictateKeyboardService : InputMethodService() {
 
   /** Rebuilt on every configuration change, so the palette follows the system's dark mode. */
   override fun onCreateInputView(): View {
+    inVoiceMode = VoiceInputMethod.isVoiceSubtype(this)
+    if (inVoiceMode) {
+      keyboard = null
+      val voice = voiceInput ?: VoiceInputMethod(this, host).also { voiceInput = it }
+      return voice.createView()
+    }
     val view = CodictateKeyboardView(this, KeyboardPalette.of(this), keyListener)
     view.delegate = viewDelegate
     view.pill.levels = { host.recorder.inputLevels() }
@@ -152,6 +181,11 @@ class CodictateKeyboardService : InputMethodService() {
 
   override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
     super.onStartInputView(info, restarting)
+    if (VoiceInputMethod.isVoiceSubtype(this) != inVoiceMode) setInputView(onCreateInputView())
+    if (inVoiceMode) {
+      voiceInput?.onStartInputView()
+      return
+    }
     val view = keyboard ?: return
     if (!restarting) {
       view.keys.page = when (info.inputType and InputType.TYPE_MASK_CLASS) {
@@ -183,7 +217,16 @@ class CodictateKeyboardService : InputMethodService() {
    */
   override fun onWindowHidden() {
     super.onWindowHidden()
-    cancelOwnTurn()
+    if (inVoiceMode) voiceInput?.onWindowHidden() else cancelOwnTurn()
+  }
+
+  /** Between the keys and Voice input while shown (the system switched the subtype). */
+  override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype) {
+    super.onCurrentInputMethodSubtypeChanged(newSubtype)
+    if (VoiceInputMethod.isVoiceSubtype(this) != inVoiceMode) {
+      setInputView(onCreateInputView())
+      if (inVoiceMode && isInputViewShown) voiceInput?.onStartInputView()
+    }
   }
 
   override fun onUpdateSelection(

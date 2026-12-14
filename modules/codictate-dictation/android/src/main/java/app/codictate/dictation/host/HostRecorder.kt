@@ -1,5 +1,7 @@
 package app.codictate.dictation.host
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -25,7 +27,10 @@ enum class DictationPhase(val id: String) {
 object DictationSource {
   const val HOST = "host"
   const val KEYBOARD = "keyboard"
+  /** iOS's Action Button; on Android the Quick Settings tile (`tile/DictationTileService.kt`). */
   const val INTENT = "intent"
+  /** Another keyboard's mic key or another app asked for one turn (`voiceinput/`). */
+  const val VOICE_INPUT = "voice_input"
 }
 
 /** What JS's `getState` returns. */
@@ -46,7 +51,7 @@ data class DictationSnapshot(
  * idle as iOS's `recoverStaleState` leaves it.
  */
 class HostRecorder internal constructor(
-  context: Context,
+  private val context: Context,
   private val settings: HostSettings,
   private val readiness: DictationReadiness,
   private val router: TranscriptionRouter,
@@ -73,7 +78,7 @@ class HostRecorder internal constructor(
   /** WAVs a queued or running transcription still reads. */
   private val wavsInUse = mutableSetOf<File>()
   private val autoStop = Runnable {
-    Log.i(TAG, "Auto-stop fallback fired after ${AUTO_STOP_AFTER_MS / 1000}s")
+    Log.i(TAG, "Auto-stop fallback fired for a $source turn")
     locked { stopOnMain() }
   }
 
@@ -162,7 +167,7 @@ class HostRecorder internal constructor(
     phase = DictationPhase.RECORDING
     notifyPhase(DictationPhase.RECORDING)
     main.removeCallbacks(autoStop)
-    main.postDelayed(autoStop, AUTO_STOP_AFTER_MS)
+    main.postDelayed(autoStop, if (source == DictationSource.INTENT) INTENT_AUTO_STOP_AFTER_MS else AUTO_STOP_AFTER_MS)
     Log.i(TAG, "Recording to ${file.absolutePath}")
     // After the recording is under way and announced: the Speech Model loads while the
     // user speaks, and the transcription at stop waits for that load instead of starting
@@ -263,6 +268,7 @@ class HostRecorder internal constructor(
       phase == DictationPhase.STOP_REQUESTED
     ) {
       if (outcome is TranscriptionPipeline.Outcome.Text && outcome.text.isNotEmpty()) {
+        if (turnSource == DictationSource.INTENT) handOffIntentText(outcome.text)
         events.emit { it.onTranscript(outcome.text, turnSource) }
       } else {
         Log.w(TAG, "Earlier turn ended without text while a newer one records: $outcome")
@@ -281,6 +287,16 @@ class HostRecorder internal constructor(
           events.emit { it.onTranscript("", turnSource) }
           notifyPhase(DictationPhase.IDLE)
           Log.i(TAG, "Formatting completed with no output")
+          return
+        }
+        if (turnSource == DictationSource.INTENT) {
+          // As iOS's Action Button: the text goes into the field of a showing Codictate
+          // keyboard, else to the clipboard, never the app's draft; the turn is delivered,
+          // so the app's foreground flush finds nothing.
+          handOffIntentText(text)
+          resetToIdle()
+          events.emit { it.onTranscript(text, turnSource) }
+          notifyPhase(DictationPhase.IDLE)
           return
         }
         transcript = text
@@ -317,6 +333,38 @@ class HostRecorder internal constructor(
     events.emit { it.onDictationStateChange(phase.id, null, turnSource) }
   }
 
+  /**
+   * The Codictate keyboard while its keys show: inserts an `intent` turn's text into its field
+   * and answers true, or answers false when it cannot. Set and called on the main thread.
+   */
+  @Volatile var intentTextReceiver: ((String) -> Boolean)? = null
+
+  /** An `intent` turn's text: into the showing Codictate keyboard's field, else the clipboard. */
+  private fun handOffIntentText(text: String) {
+    val inserted = try {
+      intentTextReceiver?.invoke(text) == true
+    } catch (error: RuntimeException) {
+      Log.w(TAG, "The keyboard could not insert the transcript", error)
+      false
+    }
+    if (inserted) {
+      Log.i(TAG, "Transcription inserted by the Codictate keyboard, length=${text.length}")
+    } else {
+      copyToClipboard(text)
+      Log.i(TAG, "Transcription copied to the clipboard, length=${text.length}")
+    }
+  }
+
+  /** Writing the clipboard is allowed from the background; only reading it is not. */
+  private fun copyToClipboard(text: String) {
+    try {
+      val clipboard = context.getSystemService(ClipboardManager::class.java)
+      clipboard.setPrimaryClip(ClipData.newPlainText("Codictate", text))
+    } catch (error: RuntimeException) {
+      Log.w(TAG, "Could not copy the transcript to the clipboard", error)
+    }
+  }
+
   /** Keeps the last turn's WAV for inspection until the next turn starts. */
   private fun deleteOldRecordings() {
     recordingsDirectory.listFiles()?.forEach { if (it !in wavsInUse) it.delete() }
@@ -328,5 +376,7 @@ class HostRecorder internal constructor(
     const val TAG = "CodictateHost"
     /** iOS's auto-stop fallback for in-app and keyboard turns. */
     const val AUTO_STOP_AFTER_MS = 60_000L
+    /** iOS's longer one for Action Button turns, here the Quick Settings tile's. */
+    const val INTENT_AUTO_STOP_AFTER_MS = 300_000L
   }
 }

@@ -94,7 +94,20 @@ _Avoid_: voice IME, voice subtype.
 ## Quick Settings tile
 
 Android's system-wide way to start and stop a Dictation turn without opening Codictate, standing in for **Action Button dictation**.
+Its turns carry the Action Button's source (`intent`) and deliver the same way: the
+transcript goes into the field of a showing Codictate keyboard, else to the clipboard, never
+the app's draft. A tap while any turn records stops
+it. The tile shows the Host's state (off, Recording, Transcribing), and a blocked Dictation
+Readiness shows its reason on the tile; a tap then opens the app instead of failing. The
+app's Settings offers to add it (Android 13 and later). Android only.
 _Avoid_: shortcut, toggle.
+
+## Recording notification
+
+Android's stand-in for the Live Activity: the ongoing notification of an in-app or Quick
+Settings tile Dictation turn, Recording with the elapsed time and a Stop action, then
+Transcribing. Only a failure stays behind as a notice. Keyboard turns have none, since the
+keyboard shows its own state. Android only.
 
 ## Speech Model
 

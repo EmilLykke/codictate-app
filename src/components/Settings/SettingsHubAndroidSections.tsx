@@ -5,8 +5,10 @@ import { AppState, Pressable, StyleSheet, Text } from 'react-native'
 import {
   getKeyboardStatus,
   openKeyboardSettings,
+  requestAddQuickSettingsTile,
   showKeyboardPicker,
   type KeyboardStatus,
+  type QuickSettingsTileRequestResult,
 } from 'codictate-dictation'
 import { SystemIcon } from '@/components/SystemIcon'
 import { appColors, appFontFamily } from '@/constants/AppColors'
@@ -121,6 +123,62 @@ export function SettingsHubAndroidKeyboardSection() {
           />
           <Text style={local.secondaryButtonText}>Switch keyboard</Text>
         </Pressable>
+      ) : null}
+    </SectionCard>
+  )
+}
+
+function tileResultLine(result: QuickSettingsTileRequestResult): string {
+  if (result === 'added') return 'Added. Find Codictate in Quick Settings.'
+  if (result === 'alreadyAdded')
+    return 'Codictate is already in Quick Settings.'
+  if (result === 'notAdded') return 'Not added. You can add it any time.'
+  return 'Swipe down twice, tap the pencil and drag Codictate into your tiles.'
+}
+
+/**
+ * The Quick Settings tile, Android's stand-in for the Action Button: the system's prompt to
+ * add it. iOS shows SettingsHubActionButtonSection.
+ */
+export function SettingsHubAndroidTileSection() {
+  const [result, setResult] = useState<QuickSettingsTileRequestResult | null>(
+    null
+  )
+
+  const add = async () => {
+    await Haptics.selectionAsync()
+    setResult(await requestAddQuickSettingsTile())
+  }
+
+  return (
+    <SectionCard>
+      <Text style={styles.sectionLabel} selectable>
+        Quick Settings tile
+      </Text>
+      <Text style={styles.hint} selectable>
+        Start and stop dictation from Quick Settings, in any app. The text is
+        copied to the clipboard.
+      </Text>
+      <Pressable
+        onPress={() => void add()}
+        style={({ pressed }) => [
+          styles.shortcutButton,
+          pressed ? styles.rowPressed : null,
+        ]}
+        accessibilityRole="button"
+        accessibilityLabel="Add to Quick Settings"
+      >
+        <SystemIcon
+          name="microphone.fill"
+          style={styles.shortcutIcon}
+          tintColor="#000000"
+        />
+        <Text style={styles.shortcutButtonText}>Add to Quick Settings</Text>
+      </Pressable>
+      {result ? (
+        <Text style={styles.hint} selectable>
+          {tileResultLine(result)}
+        </Text>
       ) : null}
     </SectionCard>
   )

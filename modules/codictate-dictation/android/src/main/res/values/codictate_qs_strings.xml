@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- The Quick Settings tile's name (18 characters at most), in Quick Settings and its edit list. -->
+  <string name="codictate_qs_label" translatable="false">Codictate</string>
+</resources>

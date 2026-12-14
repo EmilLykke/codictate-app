@@ -11,6 +11,12 @@
   <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!--
+    In-app and Quick Settings tile Dictation turns keep the microphone when the user leaves the
+    app, in a microphone foreground service with the recording notification
+    (host/DictationForegroundService.kt).
+  -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
   <application>
     <service
@@ -20,6 +26,41 @@
     <!-- Below Android 14 only, where a foreground service type is optional; see ModelDownloadService.kt. -->
     <service
         android:name="app.codictate.dictation.host.ModelDownloadForegroundService"
+        android:exported="false" />
+
+    <service
+        android:name="app.codictate.dictation.host.DictationForegroundService"
+        android:foregroundServiceType="microphone"
+        android:exported="false" />
+
+    <!--
+      The Quick Settings tile (tile/DictationTileService.kt), Android's Action Button dictation.
+      An active tile: bound for a tap and when the Host asks it to refresh.
+    -->
+    <service
+        android:name="app.codictate.dictation.tile.DictationTileService"
+        android:label="@string/codictate_qs_label"
+        android:icon="@drawable/codictate_qs_mic"
+        android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.service.quicksettings.action.QS_TILE" />
+      </intent-filter>
+      <meta-data
+          android:name="android.service.quicksettings.ACTIVE_TILE"
+          android:value="true" />
+      <meta-data
+          android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+          android:value="true" />
+    </service>
+    <!-- Starts a tile turn from a visible Activity when Android refuses it from the tile. -->
+    <activity
+        android:name="app.codictate.dictation.tile.TileTurnActivity"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:taskAffinity=""
+        android:showWhenLocked="true"
         android:exported="false" />
 
     <!--
@@ -38,5 +79,37 @@
           android:name="android.view.im"
           android:resource="@xml/codictate_kb_method" />
     </service>
+
+    <!--
+      Voice input (voiceinput/): another keyboard's mic key or another app hands one Dictation
+      turn to Codictate. Keyboards switch to the Codictate keyboard's voice subtype (above);
+      SpeechRecognizer clients reach the recognition service once Codictate is the system's
+      voice input; RECOGNIZE_SPEECH callers get the activity.
+    -->
+    <service
+        android:name="app.codictate.dictation.voiceinput.CodictateRecognitionService"
+        android:label="@string/codictate_vi_label"
+        android:exported="true">
+      <intent-filter>
+        <action android:name="android.speech.RecognitionService" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+      <meta-data
+          android:name="android.speech"
+          android:resource="@xml/codictate_vi_recognition_service" />
+    </service>
+    <activity
+        android:name="app.codictate.dictation.voiceinput.VoiceInputActivity"
+        android:label="@string/codictate_vi_label"
+        android:theme="@style/codictate_vi_theme"
+        android:exported="true"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden|keyboard|uiMode|density">
+      <intent-filter>
+        <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+        <category android:name="android.intent.category.DEFAULT" />
+      </intent-filter>
+    </activity>
   </application>
 </manifest>

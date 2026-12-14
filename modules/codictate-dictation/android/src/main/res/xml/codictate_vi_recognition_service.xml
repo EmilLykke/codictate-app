@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Voice input as the system's speech recognizer (voiceinput/CodictateRecognitionService.kt). -->
+<recognition-service xmlns:android="http://schemas.android.com/apk/res/android" />

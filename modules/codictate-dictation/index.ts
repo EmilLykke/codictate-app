@@ -13,7 +13,7 @@ export type DictationPhase =
   | "ready"
   | "failed";
 
-export type DictationSource = "host" | "keyboard" | "intent";
+export type DictationSource = "host" | "keyboard" | "intent" | "voice_input";
 
 export type DictationStateSnapshot = {
   phase: DictationPhase;
@@ -132,6 +132,7 @@ declare class CodictateDictationNativeModule extends NativeModule<CodictateDicta
   getKeyboardStatus(): KeyboardStatus;
   openKeyboardSettings(): Promise<void>;
   showKeyboardPicker(): Promise<void>;
+  requestAddQuickSettingsTile(): Promise<QuickSettingsTileRequestResult>;
 }
 
 const Native =
@@ -367,4 +368,22 @@ export async function openKeyboardSettings(): Promise<void> {
 /** Android only: the system's keyboard picker. */
 export async function showKeyboardPicker(): Promise<void> {
   return Native.showKeyboardPicker();
+}
+
+/**
+ * What the system's add-tile prompt answered. `unsupported` below Android 13, which has no
+ * prompt, and when the system refused to show one.
+ */
+export type QuickSettingsTileRequestResult =
+  | "added"
+  | "alreadyAdded"
+  | "notAdded"
+  | "unsupported";
+
+/**
+ * Android only: asks for notifications (the tile's recording notification), then shows the
+ * system's prompt to add the Codictate tile to Quick Settings.
+ */
+export async function requestAddQuickSettingsTile(): Promise<QuickSettingsTileRequestResult> {
+  return Native.requestAddQuickSettingsTile();
 }

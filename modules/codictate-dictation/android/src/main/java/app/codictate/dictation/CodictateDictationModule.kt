@@ -10,6 +10,7 @@ import app.codictate.dictation.host.DictationSource
 import app.codictate.dictation.host.FormattingListener
 import app.codictate.dictation.host.HostListener
 import app.codictate.dictation.keyboard.KeyboardStatus
+import app.codictate.dictation.tile.DictationTile
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.Promise
@@ -137,6 +138,15 @@ class CodictateDictationModule : Module() {
 
     AsyncFunction("showKeyboardPicker") { KeyboardStatus.showPicker(context) }.runOnQueue(Queues.MAIN)
 
+    // MARK: The Quick Settings tile (Android only; tile/DictationTileService.kt)
+
+    // Asks for notifications first: the tile's recording notification carries Stop and the
+    // "Copied to clipboard" notice. Then the system's add-tile prompt, Android 13 and later.
+    AsyncFunction("requestAddQuickSettingsTile") Coroutine { ->
+      awaitNotificationPermission()
+      DictationTile.requestAdd(context)
+    }
+
     // MARK: Transcription Language + Dictation Readiness
 
     // `Function`, not `AsyncFunction`, as on iOS: JS reads both during first render.
@@ -246,6 +256,22 @@ class CodictateDictationModule : Module() {
       permissions.askForPermissions(PermissionsResponseListener { }, Manifest.permission.POST_NOTIFICATIONS)
     } catch (_: IllegalStateException) {
       // No Activity, or another request is showing.
+    }
+  }
+
+  private suspend fun awaitNotificationPermission() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+    val permissions = appContext.permissions ?: return
+    suspendCancellableCoroutine { continuation ->
+      try {
+        permissions.askForPermissions(
+          PermissionsResponseListener { if (continuation.isActive) continuation.resume(Unit) },
+          Manifest.permission.POST_NOTIFICATIONS,
+        )
+      } catch (_: IllegalStateException) {
+        continuation.resume(Unit)
+      }
     }
   }
 

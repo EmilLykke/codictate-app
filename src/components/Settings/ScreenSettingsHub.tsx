@@ -11,7 +11,10 @@ import {
   SettingsHubKeyboardSection,
   SettingsHubWarmSessionSection,
 } from '@/components/Settings/SettingsHubIosSections'
-import { SettingsHubAndroidKeyboardSection } from '@/components/Settings/SettingsHubAndroidSections'
+import {
+  SettingsHubAndroidKeyboardSection,
+  SettingsHubAndroidTileSection,
+} from '@/components/Settings/SettingsHubAndroidSections'
 import {
   SectionCard,
   SettingsScroll,
@@ -43,7 +46,10 @@ export function ScreenSettingsHub() {
           <SettingsHubWarmSessionSection />
         </>
       ) : (
-        <SettingsHubAndroidKeyboardSection />
+        <>
+          <SettingsHubAndroidKeyboardSection />
+          <SettingsHubAndroidTileSection />
+        </>
       )}
 
       <SectionCard>

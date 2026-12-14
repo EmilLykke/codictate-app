@@ -1,10 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Codictate keyboard (keyboard/CodictateKeyboardService.kt): one English QWERTY subtype. -->
+<!--
+  The Codictate keyboard (keyboard/CodictateKeyboardService.kt): one English QWERTY subtype,
+  and Voice input (voiceinput/VoiceInputMethod.kt), the `voice` subtype other keyboards' mic
+  keys switch to. The voice subtype is auxiliary (never in the keyboard rotation) and has no
+  locale. Both override the implicitly enabled subtypes, so both are on whatever the system
+  language; without that on the keyboard too, the voice subtype would be the only implicit
+  one. subtypeId keeps the keyboard subtype's id from before the flag (its hash then), so a
+  phone that had it selected keeps it.
+-->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:supportsSwitchingToNextInputMethod="true">
   <subtype
       android:label="@string/codictate_kb_subtype_en_us"
       android:imeSubtypeLocale="en_US"
       android:languageTag="en-US"
-      android:imeSubtypeMode="keyboard" />
+      android:imeSubtypeMode="keyboard"
+      android:overridesImplicitlyEnabledSubtype="true"
+      android:subtypeId="1802354156" />
+  <subtype
+      android:label="@string/codictate_vi_subtype"
+      android:imeSubtypeLocale=""
+      android:imeSubtypeMode="voice"
+      android:isAuxiliary="true"
+      android:overridesImplicitlyEnabledSubtype="true" />
 </input-method>

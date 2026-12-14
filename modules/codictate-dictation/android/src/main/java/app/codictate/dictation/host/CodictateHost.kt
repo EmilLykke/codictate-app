@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import app.codictate.dictation.SpeechModel
 import app.codictate.dictation.engine.formatting.S1Mini
+import app.codictate.dictation.tile.DictationTile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +41,9 @@ class CodictateHost private constructor(context: Context) {
 
   init {
     models.onInstallStateChange = { readiness.publish() }
+    // Follow every turn, whoever starts it: the recording notification and the Quick Settings tile.
+    RecordingNotification.install(context, events)
+    DictationTile.install(context, events)
     observeProcess(context)
     readiness.publish()
     scope.launch { models.removeRetiredWeights() }
