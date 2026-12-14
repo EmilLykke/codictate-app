@@ -2,8 +2,6 @@ package app.codictate.dictation.engine
 
 import android.os.SystemClock
 import android.util.Log
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -56,7 +54,7 @@ class CohereTranscribeEngine(private val modelPath: String) : TranscriptionEngin
                 CohereV2Native.transcribe(running, wavPath, language)
             }
             Log.i(TAG, "[CohereV2] transcribed in ${SystemClock.elapsedRealtime() - started} ms ($language)")
-            val text = decodeStrictUtf8(bytes).trim()
+            val text = decodeStrictUtf8(bytes, "[CohereV2]").trim()
             if (text.isEmpty()) throw NoSpeechException()
             text
         } finally {
@@ -84,7 +82,7 @@ class CohereTranscribeEngine(private val modelPath: String) : TranscriptionEngin
         }
         val started = SystemClock.elapsedRealtime()
         val loaded = try {
-            CohereV2Native.load(modelPath, THREADS)
+            CohereV2Native.load(modelPath, CRISPASR_THREADS)
         } catch (error: LinkageError) {
             Log.e(TAG, "[CohereV2] crispasr failed to load", error)
             throw IllegalStateException("Could not load the speech engine.", error)
@@ -110,25 +108,6 @@ class CohereTranscribeEngine(private val modelPath: String) : TranscriptionEngin
     private companion object {
         const val TAG = "CrispAsr"
         const val RELEASED = "The Cohere Transcribe engine was released."
-
-        /**
-         * The same count as WhisperEngine's THREADS (all cores but two, between 4 and 8);
-         * keep the two in step until they share one constant.
-         */
-        val THREADS = Runtime.getRuntime().availableProcessors().let { cores ->
-            (cores - 2).coerceIn(minOf(cores, 4), 8)
-        }
-
-        /**
-         * iOS builds the transcript with -[NSString stringWithUTF8String:], which yields nil
-         * (no speech) for invalid UTF-8; a strict decoder does the same here.
-         */
-        fun decodeStrictUtf8(bytes: ByteArray): String = try {
-            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-        } catch (error: CharacterCodingException) {
-            Log.w(TAG, "[CohereV2] transcript is not valid UTF-8")
-            ""
-        }
     }
 }
 

@@ -7,7 +7,7 @@
 // word timestamps, silent, and always the clean transcript mode. Android is CPU
 // only (ADR-0006) and sets the thread count; iOS keeps crispasr's default.
 //
-// JNI_OnLoad lives in whisper_jni.cpp; both files build into one library.
+// JNI_OnLoad lives in whisper_jni.cpp; all three files build into one library.
 
 #include <jni.h>
 

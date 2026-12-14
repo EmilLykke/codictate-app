@@ -26,6 +26,7 @@ set_target_properties(codictate_crispasr PROPERTIES
 
 add_library(codictate_crispasr_jni SHARED
   whisper_jni.cpp
+  cohere_jni.cpp
   cohere_v2_jni.cpp
   wav_reader.cpp)
 target_compile_features(codictate_crispasr_jni PRIVATE cxx_std_17)

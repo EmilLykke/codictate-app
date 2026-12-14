@@ -51,7 +51,7 @@ class WhisperEngine(private val modelPath: String) : TranscriptionEngine {
             val language = WhisperLanguages.whisperCode(languageId)
             val started = SystemClock.elapsedRealtime()
             val bytes = abortingOnCancel(running) {
-                CrispAsrNative.whisperTranscribe(running, wavPath, language, THREADS)
+                CrispAsrNative.whisperTranscribe(running, wavPath, language, CRISPASR_THREADS)
             }
             Log.i(TAG, "[Whisper] transcribed in ${SystemClock.elapsedRealtime() - started} ms ($language)")
             val text = String(bytes, Charsets.UTF_8)
@@ -123,17 +123,6 @@ class WhisperEngine(private val modelPath: String) : TranscriptionEngine {
     private companion object {
         const val TAG = "CrispAsr"
         const val RELEASED = "The Whisper engine was released."
-
-        /**
-         * All cores but two, between 4 (iOS's WhisperBridge.mm count, or every core of a
-         * smaller phone) and 8. On the moto g06 power (2x A75 + 6x A55) 6 threads are 25-30%
-         * faster than 4. 8 were a little faster again on an idle phone, but ggml's threads
-         * wait for each other at every step, so with any other app busy a decode at 8 took
-         * 5-7x longer; two spare cores keep that from happening.
-         */
-        val THREADS = Runtime.getRuntime().availableProcessors().let { cores ->
-            (cores - 2).coerceIn(minOf(cores, 4), 8)
-        }
     }
 }
 
