@@ -4,6 +4,7 @@ import android.util.Log
 import app.codictate.dictation.SpeechEngine
 import app.codictate.dictation.SpeechModel
 import app.codictate.dictation.engine.TranscriptionEngine
+import app.codictate.dictation.engine.punctuation.PunctuationRestorer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +26,10 @@ class TranscriptionRouter internal constructor(
   private class Loaded(val path: String, val engine: TranscriptionEngine)
 
   private val mutex = Mutex()
+
+  /** ekko-pnc for ekko's Raw Transcript. Loads on first use; serializes its own calls. */
+  private val punctuation = PunctuationRestorer(models.punctuationModelDirectory.path)
+
   /** Guarded by [mutex]. */
   private val loaded = mutableMapOf<SpeechEngine, Loaded>()
 
@@ -32,6 +37,7 @@ class TranscriptionRouter internal constructor(
   fun pipeline(readiness: DictationReadiness): TranscriptionPipeline = TranscriptionPipeline(
     readiness = { model, languageId -> readiness.resolve(model, languageId) },
     engine = { model -> engineFor(model) },
+    punctuation = punctuation,
   )
 
   /** Runs [pipeline] for one turn, after any transcription already running. */
@@ -57,6 +63,10 @@ class TranscriptionRouter internal constructor(
    */
   fun warmUpForRecording(model: SpeechModel) {
     if (model.engine !in WARMED_ENGINES || !EngineFactory.supports(model)) return
+    if (model.engine == SpeechEngine.EKKO) {
+      // Its own worker, not the engine mutex: it loads beside the engine, as on iOS.
+      scope.launch { if (models.isReady(model)) punctuation.warmUp() }
+    }
     scope.launch {
       if (!models.isReady(model)) return@launch
       try {
@@ -73,11 +83,16 @@ class TranscriptionRouter internal constructor(
   fun release(model: SpeechModel) {
     Log.i(TAG, "Releasing ${model.engine.id} before ${model.id} is deleted")
     releaseEngines(setOf(model.engine))
+    if (model.engine == SpeechEngine.EKKO) punctuation.release()
   }
 
-  /** Frees what iOS frees on a memory warning (ekko, Parakeet, Cohere Transcribe); Whisper and hviske stay. */
+  /**
+   * Frees what iOS frees on a memory warning (ekko, Parakeet, Cohere Transcribe) and ekko-pnc;
+   * Whisper and hviske stay.
+   */
   fun releaseUnderMemoryPressure() {
     releaseEngines(MEMORY_PRESSURE_RELEASED)
+    punctuation.release()
   }
 
   private fun releaseEngines(kinds: Set<SpeechEngine>) {

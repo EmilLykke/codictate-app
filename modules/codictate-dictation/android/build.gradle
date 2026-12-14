@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
   id 'com.android.library'
   id 'expo-module-gradle-plugin'
@@ -11,6 +13,56 @@ version = '0.0.1'
 // app's Gradle root is <project root>/android/.
 def codictateVendorAndroidDir = new File(rootProject.projectDir, "../vendors/android").canonicalPath
 
+// ONNX Runtime, which runs the Punctuation Model ekko-pnc (ADR-0003, ADR-0006): Microsoft's
+// AAR from Maven Central, pinned by sha256. Gradle's dependency verification would mean
+// listing every dependency of the app in the generated android/, so this one artifact is
+// checked here instead, before anything of it is used. Only its Java API (classes.jar) and
+// its arm64-v8a libraries are taken: the other ABIs never reach the APK, whatever ABIs the
+// app builds, and its manifest is never merged, so its TelemetryInitializer provider (1DS
+// telemetry to Microsoft, with INTERNET and ACCESS_NETWORK_STATE) is not in the app.
+def onnxRuntimeVersion = "1.30.0"
+def onnxRuntimeSha256 = "e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1"
+def onnxRuntimeDir = layout.buildDirectory.dir("onnxruntime-android-${onnxRuntimeVersion}").get().asFile
+
+configurations {
+  onnxRuntimeAar {
+    canBeConsumed = false
+    canBeResolved = true
+    transitive = false
+  }
+}
+
+def unpackOnnxRuntime = tasks.register("unpackOnnxRuntime") {
+  def aarFiles = configurations.onnxRuntimeAar
+  def fileSystem = project.services.get(FileSystemOperations)
+  def archives = project.services.get(ArchiveOperations)
+  def outputDir = onnxRuntimeDir
+  def pinnedSha256 = onnxRuntimeSha256
+  inputs.files(aarFiles)
+  inputs.property("sha256", pinnedSha256)
+  outputs.dir(outputDir)
+  doLast {
+    File aar = aarFiles.singleFile
+    def digest = MessageDigest.getInstance("SHA-256")
+    aar.withInputStream { stream ->
+      byte[] buffer = new byte[1 << 20]
+      int count
+      while ((count = stream.read(buffer)) > 0) digest.update(buffer, 0, count)
+    }
+    def actual = digest.digest().encodeHex().toString()
+    if (actual != pinnedSha256) {
+      throw new GradleException("${aar.name} has sha256 ${actual}, expected ${pinnedSha256}")
+    }
+    fileSystem.sync {
+      from(archives.zipTree(aar)) {
+        include "classes.jar"
+        include "jni/arm64-v8a/*.so"
+      }
+      into outputDir
+    }
+  }
+}
+
 android {
   namespace "app.codictate.dictation"
   // NDK r27b: the version the engines in vendors/android/ are built with.
@@ -22,11 +74,19 @@ android {
       // ADR-0006: the engines are built for arm64-v8a only.
       abiFilters "arm64-v8a"
     }
+    // Keeps ONNX Runtime's Java API, which its JNI library reaches by name, through R8.
+    consumerProguardFiles "consumer-rules.pro"
     externalNativeBuild {
       cmake {
         arguments "-DANDROID_STL=c++_static",
           "-DCODICTATE_VENDOR_ANDROID_DIR=${codictateVendorAndroidDir}"
       }
+    }
+  }
+  sourceSets {
+    main {
+      // ONNX Runtime's arm64-v8a libonnxruntime.so and libonnxruntime4j_jni.so.
+      jniLibs.srcDirs += new File(onnxRuntimeDir, "jni")
     }
   }
   // Compiles only the thin JNI wrapper (src/main/cpp/). It links the IMPORTED
@@ -38,3 +98,11 @@ android {
     }
   }
 }
+
+dependencies {
+  onnxRuntimeAar "com.microsoft.onnxruntime:onnxruntime-android:${onnxRuntimeVersion}@aar"
+  implementation files(new File(onnxRuntimeDir, "classes.jar")).builtBy(unpackOnnxRuntime)
+}
+
+// The libraries must be unpacked before any variant merges its native libraries.
+tasks.named("preBuild").configure { dependsOn unpackOnnxRuntime }

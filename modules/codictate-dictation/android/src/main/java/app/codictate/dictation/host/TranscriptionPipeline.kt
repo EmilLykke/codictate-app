@@ -1,22 +1,25 @@
 package app.codictate.dictation.host
 
+import app.codictate.dictation.SpeechEngine
 import app.codictate.dictation.SpeechModel
 import app.codictate.dictation.engine.TranscriptionEngine
+import app.codictate.dictation.engine.punctuation.PunctuationRestorer
 
 /**
  * One Dictation turn's recording to text, in the Host's order: Language Lock resolution,
- * Dictation Readiness, the Speech Model's engine, then formatting. The port of
- * `targets/codictateapp/TranscriptionPipeline.swift`. It knows nothing about where the text
- * goes; the caller delivers the [Outcome].
+ * Dictation Readiness, the Speech Model's engine, Punctuation Restoration (ekko only,
+ * always), then formatting. The port of `targets/codictateapp/TranscriptionPipeline.swift`.
+ * It knows nothing about where the text goes; the caller delivers the [Outcome].
  *
- * Not yet on Android: Punctuation Restoration (ekko, which has no engine here yet) and
- * S1-mini (`format` gives the text back unchanged).
+ * Not yet on Android: S1-mini (`format` gives the text back unchanged).
  */
 class TranscriptionPipeline(
   /** The verdict for (Speech Model, resolved Transcription Language). */
   private val readiness: (SpeechModel, String) -> DictationReadinessState,
   /** The engine that runs the Speech Model, loaded with its weights. */
   private val engine: suspend (SpeechModel) -> TranscriptionEngine,
+  /** ekko-pnc, for ekko's Raw Transcript. Never fails: on any fault it gives the words back. */
+  private val punctuation: PunctuationRestorer? = null,
   /** S1-mini when eligible; the text unchanged otherwise, and on any fault. */
   private val format: suspend (String, String) -> String = { text, _ -> text },
 ) {
@@ -60,7 +63,13 @@ class TranscriptionPipeline(
       return Outcome.Failed(error)
     }
     if (rawText.isEmpty() || NON_SPEECH.matches(rawText)) return Outcome.NoSpeech
-    return Outcome.Text(format(rawText, languageId))
+
+    // ekko's Raw Transcript is lowercase and unpunctuated, so Punctuation Restoration always
+    // runs on it, and on no other Speech Model's. It never fails: on any fault it hands the
+    // words back unchanged.
+    val restorer = if (model.engine == SpeechEngine.EKKO) punctuation else null
+    val punctuated = restorer?.restore(rawText) ?: rawText
+    return Outcome.Text(format(punctuated, languageId))
   }
 
   private companion object {
