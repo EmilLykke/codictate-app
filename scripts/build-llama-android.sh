@@ -10,7 +10,16 @@
 # uploaded once to the `vendor-llama.cpp-android-<tag>` prerelease on
 # EmilLykke/codictate-app, pinned by sha256 in scripts/vendor-manifest.ts and
 # fetched by scripts/fetch-llama-android.ts like every other vendored binary.
-# The tag is iOS's (LLAMA_VERSION), with no patch of ours.
+# The tag is iOS's (LLAMA_VERSION), with one patch of ours (third-party/llama.cpp/,
+# pinned by sha256 in vendor-manifest.ts, so an edited patch fails the build
+# until the pin and the release move with it):
+#   0001-cpu-flash-attn-batch-invariant.patch  ggml's CPU flash attention runs
+#     every batch of two or more tokens through its tiled f32 kernel, not only
+#     batches of 64 or more (smaller ones took a kernel that rounds Q and the V
+#     sum to f16), and computes only a tile's valid rows. A token's KV and logits
+#     then no longer depend on the batch it was read in, so S1-mini reuses every
+#     cached prompt token and its output stays the same as reading the whole
+#     prompt (src/main/cpp/s1mini.cpp, ReusableTokens).
 #
 # What it produces (inside the zip):
 #   arm64-v8a/libcodictate_llama.so   stripped, the one the app ships
@@ -113,9 +122,40 @@ fi
 actual_commit="$(git -C "$SRC_DIR" rev-parse HEAD)"
 [[ "$actual_commit" == "$LLAMA_COMMIT" ]] \
   || fail "$LLAMA_TAG resolves to $actual_commit, expected $LLAMA_COMMIT"
-[[ -z "$(git -C "$SRC_DIR" status --porcelain --untracked-files=no)" ]] \
-  || fail "$SRC_DIR has local changes; delete it and run again"
 log "llama.cpp $LLAMA_COMMIT"
+
+# Applied in order, idempotently on a reused work dir; any other local change,
+# or an older version of a patch, fails the build: delete the work dir after
+# changing one.
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PATCHES=(0001-cpu-flash-attn-batch-invariant.patch)
+PATCH_PINS=(LLAMA_ANDROID_FA_PATCH_SHA256)
+check_pinned_patch() {
+  local patch="$REPO_ROOT/third-party/llama.cpp/$1" pin_name="$2"
+  local pinned actual
+  # The value is on the line after the name (Prettier wraps it).
+  pinned="$(grep -A1 "^export const $pin_name =" "$REPO_ROOT/scripts/vendor-manifest.ts" \
+    | grep -oE '"[0-9a-f]{64}"' | tr -d '"' || true)"
+  [[ -n "$pinned" ]] || fail "no $pin_name in scripts/vendor-manifest.ts"
+  actual="$(shasum -a 256 "$patch" | awk '{print $1}')"
+  [[ "$actual" == "$pinned" ]] \
+    || fail "$1 has sha256 $actual, vendor-manifest.ts pins $pinned"
+}
+for i in "${!PATCHES[@]}"; do check_pinned_patch "${PATCHES[$i]}" "${PATCH_PINS[$i]}"; done
+patch_paths=()
+for patch in "${PATCHES[@]}"; do patch_paths+=("$REPO_ROOT/third-party/llama.cpp/$patch"); done
+if [[ -n "$(git -C "$SRC_DIR" status --porcelain --untracked-files=no)" ]]; then
+  # Only our patches may be there (they touch different files, so the tree's
+  # diff is their concatenation).
+  diff <(git -C "$SRC_DIR" diff) <(cat "${patch_paths[@]}") > /dev/null \
+    || fail "$SRC_DIR has local changes besides our patches; delete it and run again"
+  log "patches already applied"
+else
+  for patch in "${patch_paths[@]}"; do
+    git -C "$SRC_DIR" apply "$patch" || fail "$(basename "$patch") does not apply to $LLAMA_TAG"
+    log "applied $(basename "$patch")"
+  done
+fi
 
 # Reproducible: timestamps from the tagged commit, no absolute paths in the binary.
 SOURCE_DATE_EPOCH="$(git -C "$SRC_DIR" log -1 --format=%ct)"

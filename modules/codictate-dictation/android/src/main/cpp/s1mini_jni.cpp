@@ -70,6 +70,40 @@ JNIEXPORT jlong JNICALL Java_app_codictate_dictation_engine_formatting_S1MiniNat
     return reinterpret_cast<jlong>(runtime);
 }
 
+// Reads the parts of the GGUF the page cache misses (s1mini.h's PageIn).
+// Returns {file bytes, bytes resident before, bytes read, milliseconds}.
+JNIEXPORT jlongArray JNICALL Java_app_codictate_dictation_engine_formatting_S1MiniNative_pageIn(JNIEnv* env, jobject,
+                                                                                                jstring jModelPath) {
+    const auto stats = codictate::s1mini::PageIn(ToStdString(env, jModelPath));
+    const jlong values[4] = {jlong(stats.file_bytes), jlong(stats.resident_bytes), jlong(stats.read_bytes),
+                             jlong(stats.seconds * 1000.0)};
+    jlongArray out = env->NewLongArray(4);
+    if (out) env->SetLongArrayRegion(out, 0, 4, values);
+    return out;
+}
+
+// Reads the next piece of the prompt prefix into the kept context (s1mini.h's
+// Prewarm). Returns {tokens still to read (0: cached, -2: yielded, -1: failed
+// or cancelled), prefix tokens, tokens cached before, tokens read}.
+JNIEXPORT jintArray JNICALL Java_app_codictate_dictation_engine_formatting_S1MiniNative_prewarm(
+    JNIEnv* env, jobject, jlong jHandle, jstring jStyling, jstring jContext, jint nThreads, jlong epoch,
+    jint maxTokens) {
+    codictate::s1mini::Runtime* runtime = FromLong(jHandle);
+    codictate::s1mini::PrewarmStats stats;
+    const int remaining =
+        runtime ? codictate::s1mini::Prewarm(runtime, ToStdString(env, jStyling), ToStdString(env, jContext),
+                                             int(nThreads), uint64_t(epoch), int(maxTokens), &stats)
+                : -1;
+    if (remaining < 0 && !stats.error.empty()) {
+        __android_log_print(ANDROID_LOG_WARN, kTag, "[S1Mini] prewarm failed: %s", stats.error.c_str());
+    }
+    const jint values[4] = {jint(remaining), jint(stats.prefix_tokens), jint(stats.cached_tokens),
+                            jint(stats.read_tokens)};
+    jintArray out = env->NewIntArray(4);
+    if (out) env->SetIntArrayRegion(out, 0, 4, values);
+    return out;
+}
+
 JNIEXPORT void JNICALL Java_app_codictate_dictation_engine_formatting_S1MiniNative_free(JNIEnv*, jobject,
                                                                                         jlong jHandle) {
     codictate::s1mini::Free(FromLong(jHandle));
@@ -81,6 +115,11 @@ JNIEXPORT jlong JNICALL Java_app_codictate_dictation_engine_formatting_S1MiniNat
 
 JNIEXPORT void JNICALL Java_app_codictate_dictation_engine_formatting_S1MiniNative_cancelPending(JNIEnv*, jobject) {
     codictate::s1mini::CancelPending();
+}
+
+JNIEXPORT void JNICALL Java_app_codictate_dictation_engine_formatting_S1MiniNative_setPrewarmYield(JNIEnv*, jobject,
+                                                                                                   jboolean yield) {
+    codictate::s1mini::SetPrewarmYield(yield == JNI_TRUE);
 }
 
 // Cleans one chunk. Returns the cleaned text as UTF-8 bytes (empty: a

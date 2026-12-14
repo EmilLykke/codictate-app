@@ -30,6 +30,20 @@ struct LoadOptions {
     bool reuse_prompt = true;
 };
 
+// Puts the file's pages in the page cache: reads, once and in order, the parts
+// mincore reports missing. The weights run from the mapping, so a page not in
+// the cache is read from flash by the page fault of the first request that
+// touches it, which made the first generation after a load ten times slower.
+// Cheap when the file is cached (no read). Never fails a load: a file it cannot
+// open or map is left to the page faults.
+struct PageInStats {
+    size_t file_bytes = 0;
+    size_t resident_bytes = 0; // before
+    size_t read_bytes = 0;
+    double seconds = 0;
+};
+PageInStats PageIn(const std::string& path);
+
 // Loads the GGUF on the CPU, memory-mapped. nullptr on failure.
 Runtime* Load(const std::string& path, const LoadOptions& options);
 // Frees the kept context and the model.
@@ -40,6 +54,12 @@ void Free(Runtime* runtime);
 // with "cancelled". Process-wide, like the bridge on iOS.
 uint64_t CancelEpoch();
 void CancelPending();
+
+// While on, a Prewarm stops inside the decode it is in (its piece is read
+// again later) and starts none: the Speech Model's transcription must not
+// share the CPU with it, since ggml's threads wait for each other at every
+// step. Process-wide; Format is never stopped by it.
+void SetPrewarmYield(bool yield);
 
 struct Stats {
     int prompt_tokens = 0;
@@ -55,6 +75,31 @@ struct Stats {
     bool cancelled = false;
 };
 
+struct PrewarmStats {
+    // The prompt prefix every request with these settings shares (the system
+    // prompt and the control line), and how much of it the kept context held
+    // before this step.
+    int prefix_tokens = 0;
+    int cached_tokens = 0;
+    int read_tokens = 0;
+    double seconds = 0;
+    bool cancelled = false;
+    // Stopped by SetPrewarmYield; the piece was not read.
+    bool yielded = false;
+    std::string error;
+};
+
+// Reads the next piece, at most `max_tokens` (up to 128), of the prompt prefix
+// a request with these settings starts with into the kept context, creating
+// it if needed, so the first request after a load reads only its transcript.
+// Reading also pages in every weight the requests use. Returns the prefix
+// tokens still to read (0: all of it is cached); -2 when SetPrewarmYield
+// stopped it (call again once the yield is off); -1 on failure, cancellation
+// (`epoch` as in Format) or without a kept context (LoadOptions::reuse_prompt
+// false).
+int Prewarm(Runtime* runtime, const std::string& styling, const std::string& context, int threads, uint64_t epoch,
+            int max_tokens, PrewarmStats* stats);
+
 struct Result {
     bool ok = false;
     // UTF-8, trimmed. Empty with ok: a successful cleanup with no output.
@@ -63,8 +108,9 @@ struct Result {
     Stats stats;
 };
 
-// One chunk (the caller chunks, as S1MiniFormatter does). `epoch` is
-// CancelEpoch() as the caller read it when it made the request.
+// One chunk (the caller chunks, as S1MiniFormatter does). `threads` read the
+// prompt; at most 4 of them generate (s1mini.cpp, kGenerationThreads). `epoch`
+// is CancelEpoch() as the caller read it when it made the request.
 Result Format(Runtime* runtime, const std::string& transcript, const std::string& styling,
               const std::string& context, int threads, uint64_t epoch);
 

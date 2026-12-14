@@ -279,18 +279,28 @@ export const PARAKEET_ANDROID_STAMP = `${PARAKEET_VERSION} ${PARAKEET_ANDROID_AR
 // `libcodictate_llama.so` per ABI with ggml and libc++ linked in privately,
 // exporting only the llama_* calls the JNI bridge makes (the list is in the
 // build script, which fails on any other export). scripts/build-llama-android.sh
-// builds it from iOS's tag (LLAMA_VERSION) with no patch of ours;
-// scripts/fetch-llama-android.ts extracts the zip into vendors/android/ beside
-// the other engines' libraries.
-// To bump: change the tag and commit in the build script, run it, upload the
-// zip (and the unstripped .so.gz) to a new `vendor-llama.cpp-android-<tag>`
-// prerelease (`-r<n>` when the same tag is rebuilt differently), then update
-// these pins.
-export const LLAMA_ANDROID_RELEASE_TAG = `vendor-llama.cpp-android-${LLAMA_VERSION}-r2`;
+// builds it from iOS's tag (LLAMA_VERSION) with one patch of ours, pinned
+// below: ggml's CPU flash attention reads every prompt batch with the same f32
+// kernel, so S1-mini's cached prompt prefix gives the output a whole prompt
+// gives. scripts/fetch-llama-android.ts extracts the zip into vendors/android/
+// beside the other engines' libraries.
+// To bump: change the tag and commit in the build script (or the patch), run
+// it, upload the zip (and the unstripped .so.gz) to a new
+// `vendor-llama.cpp-android-<tag>` prerelease (`-r<n>` when the same tag is
+// rebuilt differently), then update these pins.
+
+/**
+ * sha256 of third-party/llama.cpp/0001-cpu-flash-attn-batch-invariant.patch.
+ * build-llama-android.sh reads this line and refuses any other patch.
+ */
+export const LLAMA_ANDROID_FA_PATCH_SHA256 =
+  "a73a5bbe06b2a2abd8295da96b022bf6949ffc8687884cf34be562b1ea82c012";
+
+export const LLAMA_ANDROID_RELEASE_TAG = `vendor-llama.cpp-android-${LLAMA_VERSION}-r3`;
 export const LLAMA_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${LLAMA_ANDROID_RELEASE_TAG}`;
 export const LLAMA_ANDROID_ARCHIVE: VendorArchive = {
   asset: `llama-${LLAMA_VERSION}-android-arm64-v8a.zip`,
-  sha256: "84c4027841a9d70e6f552a61e66361c2d4d16255d23abe90ca48eafa32fabf65",
+  sha256: "bb5fb5d8c1e7e0788fca90e5eb39cfeed7c7d99d331f67075bc3442701963d4b",
 };
 export const LLAMA_ANDROID_LIBRARY = "libcodictate_llama.so";
 /** The headers the JNI includes, under `vendors/android/include/llama/`. */

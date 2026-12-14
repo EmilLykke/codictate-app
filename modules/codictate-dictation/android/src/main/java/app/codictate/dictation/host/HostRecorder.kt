@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import app.codictate.dictation.engine.formatting.S1MiniRunner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
@@ -238,7 +239,10 @@ class HostRecorder internal constructor(
     Log.i(TAG, "Transcribing ${file.absolutePath} with ${model.id} ($languageId)")
     wavsInUse += file
     scope.launch {
-      val outcome = router.transcribe(pipeline, file.absolutePath, model, languageId)
+      // S1-mini's prewarm waits while the Speech Model transcribes, and goes on for the format step.
+      val outcome = S1MiniRunner.holdingPrewarm {
+        router.transcribe(pipeline, file.absolutePath, model, languageId)
+      }
       main.post {
         locked {
           wavsInUse -= file

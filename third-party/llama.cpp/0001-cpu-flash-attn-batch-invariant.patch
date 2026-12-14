@@ -1,0 +1,81 @@
+diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+index 85eaebb..bdf41a0 100644
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -8822,13 +8822,16 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+                     }
+                 }
+             }
++            // Codictate: only the tile's valid rows. simd_gemm computes every
++            // element of a row with the same FMA chain whatever the row count,
++            // so a row's result does not depend on how many rows share its tile.
+             memset(KQ, 0, Q_TILE_SZ * KV_TILE_SZ * sizeof(float));
+-            simd_gemm(KQ, (const float *)Q_q, K_f32, Q_TILE_SZ, DK, KV_TILE_SZ);
+-            ggml_vec_scale_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, scale);
++            simd_gemm(KQ, (const float *)Q_q, K_f32, tile_rows, DK, KV_TILE_SZ);
++            ggml_vec_scale_f32(tile_rows * KV_TILE_SZ, KQ, scale);
+ 
+             // Set padded KQ entries to -inf so softmax gives them zero weight
+             if (kv_tile < KV_TILE_SZ) {
+-                for (int tq = 0; tq < Q_TILE_SZ; tq++) {
++                for (int tq = 0; tq < tile_rows; tq++) {
+                     for (int tk = kv_tile; tk < KV_TILE_SZ; tk++) {
+                         KQ[tq * KV_TILE_SZ + tk] = -INFINITY;
+                     }
+@@ -8836,8 +8839,8 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+             }
+ 
+             if (logit_softcap != 0.0f) {
+-                ggml_vec_tanh_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, KQ);
+-                ggml_vec_scale_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, logit_softcap);
++                ggml_vec_tanh_f32(tile_rows * KV_TILE_SZ, KQ, KQ);
++                ggml_vec_scale_f32(tile_rows * KV_TILE_SZ, KQ, logit_softcap);
+             }
+ 
+             if (mask) {
+@@ -8846,7 +8849,7 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+ 
+             bool skip[Q_TILE_SZ] = {};
+ 
+-            for (int tq = 0; tq < Q_TILE_SZ; tq++) {
++            for (int tq = 0; tq < tile_rows; tq++) {
+                 float * kq_row = KQ + tq * KV_TILE_SZ;
+ 
+                 float tile_max;
+@@ -8881,12 +8884,12 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+                     memcpy(V32 + tk * DV, v_data, DV * sizeof(float));
+                 }
+             }
+-            for (int tq = 0; tq < Q_TILE_SZ; tq++) {
++            for (int tq = 0; tq < tile_rows; tq++) {
+                 if (skip[tq]) {
+                     memset(KQ + tq * KV_TILE_SZ, 0, KV_TILE_SZ * sizeof(float));
+                 }
+             }
+-            simd_gemm(VKQ32, KQ, V32, Q_TILE_SZ, KV_TILE_SZ, DV);
++            simd_gemm(VKQ32, KQ, V32, tile_rows, KV_TILE_SZ, DV);
+         }
+ 
+         // sinks (apply only to valid rows in the tile)
+@@ -9103,12 +9106,19 @@ static void ggml_compute_forward_flash_attn_ext_f16(
+ 
+         const int64_t dr = (nr + nchunk - 1) / nchunk;
+ 
+-        static constexpr int64_t Q_TILE_SZ  = ggml_fa_tile_config::Q;
++        // Codictate: every batch of two or more tokens takes the tiled kernel,
++        // not only batches of at least a tile (GGML_FA_TILE_Q). The one-row
++        // kernel rounds Q to f16 and sums V in f16, the tiled one keeps both in
++        // f32 and treats each row on its own, so a token's attention output no
++        // longer depends on the size of the batch it was read in, and a prompt
++        // read in pieces (a cached prefix, then the rest) gives the same KV and
++        // logits as one read whole. A single token (generation) keeps the
++        // one-row and split-KV kernels.
+         bool use_tiled = !use_ref &&
+                                (q->type == GGML_TYPE_F32 &&
+                                 kv_is_f32_or_f16 &&
+                                 k->type == v->type &&
+-                                neq1 >= Q_TILE_SZ);
++                                neq1 >= 2);
+ #ifdef GGML_SIMD
+ #if defined(__ARM_FEATURE_SVE)
+         const int64_t f32_epr = svcntw();

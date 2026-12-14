@@ -3,7 +3,7 @@
 // Android's: CPU only, the thread count, the context's size, and a context
 // kept between requests, which reads only the part of a prompt that differs
 // from the last one (the system prompt, and the control line while the
-// settings stay, are read once).
+// settings stay, are read once, by Prewarm while the user speaks).
 
 #include "s1mini.h"
 
@@ -15,10 +15,17 @@
 #include <mutex>
 #include <vector>
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 namespace codictate::s1mini {
 namespace {
 
 std::atomic<uint64_t> g_cancel_epoch{0};
+// SetPrewarmYield: a Prewarm decode stops for the Speech Model.
+std::atomic<bool> g_prewarm_yield{false};
 void (*g_log_sink)(int, const char*) = nullptr;
 
 constexpr const char* kSystemPrompt =
@@ -26,11 +33,12 @@ constexpr const char* kSystemPrompt =
     "specifying the styling, structure, and context settings; clean the transcript to match those "
     "settings and output only the cleaned text.";
 
-// S1-mini's documented prompt. `[Structure: lists]` is always sent (ADR-0002):
-// bullets when the transcript calls for a list, prose otherwise.
-std::string PromptFor(const std::string& transcript, const std::string& styling, const std::string& context) {
+// The start of S1-mini's documented prompt, up to the transcript: the same for
+// every request with these settings. `[Structure: lists]` is always sent
+// (ADR-0002): bullets when the transcript calls for a list, prose otherwise.
+std::string PrefixFor(const std::string& styling, const std::string& context) {
     std::string prompt;
-    prompt.reserve(transcript.size() + 512);
+    prompt.reserve(512);
     prompt += "<|im_start|>system\n";
     prompt += kSystemPrompt;
     prompt += "<|im_end|>\n<|im_start|>user\n[Styling: ";
@@ -38,6 +46,12 @@ std::string PromptFor(const std::string& transcript, const std::string& styling,
     prompt += "] [Structure: lists] [Context: ";
     prompt += context;
     prompt += "]\n";
+    return prompt;
+}
+
+// S1-mini's documented prompt.
+std::string PromptFor(const std::string& transcript, const std::string& styling, const std::string& context) {
+    std::string prompt = PrefixFor(styling, context);
     prompt += transcript;
     prompt += "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
     return prompt;
@@ -106,10 +120,14 @@ double SecondsSince(std::chrono::steady_clock::time_point start) {
 
 struct AbortState {
     std::atomic<uint64_t> epoch{0};
+    // Set while Prewarm decodes, which g_prewarm_yield stops too.
+    std::atomic<bool> prewarming{false};
 };
 
 bool ShouldAbort(void* data) {
-    return g_cancel_epoch.load() != static_cast<AbortState*>(data)->epoch.load();
+    const auto* state = static_cast<AbortState*>(data);
+    if (state->prewarming.load() && g_prewarm_yield.load()) return true;
+    return g_cancel_epoch.load() != state->epoch.load();
 }
 
 void LogTrampoline(enum ggml_log_level level, const char* text, void*) {
@@ -120,14 +138,6 @@ void LogTrampoline(enum ggml_log_level level, const char* text, void*) {
 // compute buffer modest, as on iOS.
 constexpr int32_t kBatch = 128;
 
-// ggml's CPU flash attention runs a ubatch of at least this many tokens through
-// its tiled kernel (GGML_FA_TILE_Q) and a smaller one through the one-row
-// kernel, which rounds Q to f16 and sums V in f16, so a token's KV and logits
-// depend on which kernel read it. Both kernels treat each token on its own.
-// Reading only the tokens after the common prefix, in one short batch, changed
-// 4 of 38 outputs on the moto g06 power (a list among them); see ReusableTokens.
-constexpr size_t kTiledRows = 64;
-
 // The kept context, in tokens. A request fits when its prompt plus its token
 // limit fits: a prompt of up to 233 tokens, a transcript of about 600
 // characters (three sentences are about 120). Its f16 KV cache is 112 KB a
@@ -135,12 +145,20 @@ constexpr size_t kTiledRows = 64;
 // runs in a context of its own, sized to it, as every request did before.
 constexpr uint32_t kKeptContextTokens = 512;
 
+// Threads that generate (one token per decode). Generating a token reads every
+// weight once and little else, so it is bound by memory, not the cores: on the
+// moto g06 power (2x A75 + 6x A55) 4 threads generate as fast as 6 on an idle
+// phone (13.2 tok/s), and with two cores busy elsewhere 6 threads sometimes
+// collapsed (2.8 tok/s for a whole turn) while 4 held 11 tok/s. Reading the
+// prompt is bound by the cores and keeps every thread the caller gives.
+constexpr int kGenerationThreads = 4;
+
 llama_context* NewContext(llama_model* model, uint32_t n_ctx, int threads, AbortState* abort) {
     llama_context_params params = llama_context_default_params();
     params.n_ctx = n_ctx;
     params.n_batch = std::min<uint32_t>(kBatch, n_ctx);
     params.n_ubatch = params.n_batch;
-    params.n_threads = threads;
+    params.n_threads = std::min(threads, kGenerationThreads);
     params.n_threads_batch = threads;
     params.no_perf = true;
     params.abort_callback = ShouldAbort;
@@ -149,29 +167,35 @@ llama_context* NewContext(llama_model* model, uint32_t n_ctx, int threads, Abort
 }
 
 // How many of `prompt`'s first tokens can keep the KV cells `kept` left, so
-// that the rest, read in the batches below, gives the logits a fresh context
-// reading the whole prompt gives, bit for bit.
+// that the rest gives the logits a fresh context reading the whole prompt
+// gives, bit for bit: all the tokens the two share, but the last two.
 //
-// A fresh context reads the prompt in batches [0, 128), [128, 256), ... This
-// reads the tokens after the kept ones in the same batches, except that the
-// first starts later; that batch must stay on the same side of kTiledRows as
-// the one it shortens, and keep at least two tokens (a lone token can take the
-// split-KV kernel), so some kept tokens may be read again. Everything else
-// ggml does on the CPU here (matrix products of the mapped Q4_K and Q6_K
-// weights, norms, RoPE) treats each token on its own (LoadOptions::repack's
-// kernels are not checked), and the cells sit in the
-// same order in both contexts, so the attention window is the same.
+// Our ggml patch (third-party/llama.cpp/0001-cpu-flash-attn-batch-invariant.patch)
+// reads every batch of two or more tokens with the same f32 flash-attention
+// kernel, which treats each token on its own, as everything else ggml does on
+// the CPU here does (matrix products of the mapped Q4_K and Q6_K weights,
+// norms, RoPE; LoadOptions::repack's kernels are not checked). So a token's KV
+// cells and logits do not depend on the batch that read it, and the cells sit
+// in the same order in both contexts. Only a lone token takes other kernels
+// (one-row and split-KV, rounding to f16), so no prompt batch is ever one token
+// (NextBatchEnd), and at least two tokens are read here: the last one's logits
+// pick the first output token. Without the patch, reusing everything changed 4
+// of 38 outputs on the moto g06 power (a list among them).
 size_t ReusableTokens(const std::vector<llama_token>& kept, const std::vector<llama_token>& prompt) {
-    // At least the last token is read: its logits pick the first output token.
-    const size_t limit = std::min(kept.size(), prompt.size() - 1);
+    if (prompt.size() < 2) return 0;
+    const size_t limit = std::min(kept.size(), prompt.size() - 2);
     size_t n = 0;
     while (n < limit && kept[n] == prompt[n]) ++n;
-    const size_t batch = size_t(kBatch);
-    const size_t start = n / batch * batch;
-    if (n == start) return n;
-    const size_t end = std::min(prompt.size(), start + batch);
-    if (end - start >= kTiledRows) return std::min(n, end - kTiledRows);
-    return std::min(n, end - 2);
+    return n;
+}
+
+// Where the batch of prompt tokens starting at `offset` ends: at most `max`
+// (up to kBatch) tokens, never leaving a lone token after it. `size - offset`
+// must be at least 2.
+size_t NextBatchEnd(size_t offset, size_t size, size_t max) {
+    size_t end = std::min(size, offset + max);
+    if (size - end == 1) end = end - offset > 2 ? end - 1 : size;
+    return end;
 }
 
 } // namespace
@@ -193,6 +217,17 @@ struct Runtime {
         kept = nullptr;
         kept_threads = 0;
         kept_tokens.clear();
+    }
+
+    // The kept context for `threads`, created when there is none (nullptr when
+    // that fails). A different thread count makes a new one.
+    llama_context* EnsureKept(int threads) {
+        if (kept && kept_threads != threads) DropKept();
+        if (!kept) {
+            kept = NewContext(model, kKeptContextTokens, threads, &abort);
+            kept_threads = kept ? threads : 0;
+        }
+        return kept;
     }
 };
 
@@ -225,7 +260,122 @@ void Free(Runtime* runtime) {
     delete runtime;
 }
 
+PageInStats PageIn(const std::string& path) {
+    PageInStats stats;
+    const auto start = std::chrono::steady_clock::now();
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return stats;
+    struct stat st {};
+    if (fstat(fd, &st) != 0 || st.st_size <= 0) {
+        close(fd);
+        return stats;
+    }
+    const size_t size = size_t(st.st_size);
+    stats.file_bytes = size;
+    const size_t page = size_t(sysconf(_SC_PAGESIZE));
+    const size_t pages = (size + page - 1) / page;
+    std::vector<unsigned char> resident(pages, 0);
+    // A mapping of our own, only for mincore: it never touches the pages. If
+    // mincore fails, everything counts as missing and the whole file is read.
+    void* map = mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);
+    if (map != MAP_FAILED) {
+        if (mincore(map, size, resident.data()) != 0) std::fill(resident.begin(), resident.end(), 0);
+        munmap(map, size);
+    }
+    std::vector<char> buffer(size_t(1) << 20);
+    size_t i = 0;
+    while (i < pages) {
+        if (resident[i] & 1) {
+            stats.resident_bytes += std::min(page, size - i * page);
+            ++i;
+            continue;
+        }
+        size_t j = i;
+        while (j < pages && !(resident[j] & 1)) ++j;
+        // Pages [i, j) are missing: read them in order.
+        off_t offset = off_t(i * page);
+        const off_t end = off_t(std::min(size, j * page));
+        while (offset < end) {
+            const ssize_t got = pread(fd, buffer.data(), std::min(buffer.size(), size_t(end - offset)), offset);
+            if (got <= 0) break;
+            offset += got;
+            stats.read_bytes += size_t(got);
+        }
+        i = j;
+    }
+    close(fd);
+    stats.seconds = SecondsSince(start);
+    return stats;
+}
+
+int Prewarm(Runtime* runtime, const std::string& styling, const std::string& context, int threads, uint64_t epoch,
+            int max_tokens, PrewarmStats* stats) {
+    PrewarmStats local;
+    PrewarmStats& out = stats ? *stats : local;
+    const auto start = std::chrono::steady_clock::now();
+    if (!runtime->reuse_prompt) return -1;
+    if (g_cancel_epoch.load() != epoch) {
+        out.cancelled = true;
+        return -1;
+    }
+    std::vector<llama_token> prefix;
+    if (!Tokenize(llama_model_get_vocab(runtime->model), PrefixFor(styling, context), prefix) || prefix.size() < 2) {
+        out.error = "S1-mini prompt tokenization failed.";
+        return -1;
+    }
+    out.prefix_tokens = int(prefix.size());
+    llama_context* ctx = runtime->EnsureKept(threads);
+    if (!ctx) {
+        out.error = "S1-mini context creation failed.";
+        return -1;
+    }
+    std::vector<llama_token>& cells = runtime->kept_tokens;
+    size_t n = 0;
+    const size_t limit = std::min(cells.size(), prefix.size());
+    while (n < limit && cells[n] == prefix[n]) ++n;
+    out.cached_tokens = int(n);
+    // The cells past the prefix (a previous transcript) stay until a request
+    // replaces them.
+    if (n == prefix.size()) return 0;
+    // Never one token alone (see ReusableTokens).
+    if (prefix.size() - n == 1) --n;
+    llama_memory_t memory = llama_get_memory(ctx);
+    if (!llama_memory_seq_rm(memory, 0, llama_pos(n), -1)) {
+        llama_memory_seq_rm(memory, -1, -1, -1);
+        n = 0;
+    }
+    cells.resize(n);
+    if (g_prewarm_yield.load()) {
+        out.yielded = true;
+        return -2;
+    }
+    const size_t end = NextBatchEnd(n, prefix.size(), size_t(std::clamp(max_tokens, 2, int(kBatch))));
+    runtime->abort.epoch.store(epoch);
+    runtime->abort.prewarming.store(true);
+    llama_batch batch = llama_batch_get_one(prefix.data() + n, int32_t(end - n));
+    const int32_t status = llama_decode(ctx, batch);
+    runtime->abort.prewarming.store(false);
+    out.seconds = SecondsSince(start);
+    if (status != 0) {
+        // llama_decode has dropped this batch's cells; the earlier ones stay.
+        out.cancelled = g_cancel_epoch.load() != epoch;
+        if (out.cancelled) return -1;
+        if (g_prewarm_yield.load()) {
+            out.yielded = true;
+            return -2;
+        }
+        out.error = "S1-mini prompt evaluation failed.";
+        runtime->DropKept();
+        return -1;
+    }
+    cells.assign(prefix.begin(), prefix.begin() + std::ptrdiff_t(end));
+    out.read_tokens = int(end - n);
+    return int(prefix.size() - end);
+}
+
 uint64_t CancelEpoch() { return g_cancel_epoch.load(); }
+
+void SetPrewarmYield(bool yield) { g_prewarm_yield.store(yield); }
 
 void CancelPending() { g_cancel_epoch.fetch_add(1); }
 
@@ -265,12 +415,7 @@ Result Format(Runtime* runtime, const std::string& transcript, const std::string
     AbortState own_abort;
     size_t reused = 0;
     if (runtime->reuse_prompt && needed <= kKeptContextTokens) {
-        if (runtime->kept && runtime->kept_threads != threads) runtime->DropKept();
-        if (!runtime->kept) {
-            runtime->kept = NewContext(runtime->model, kKeptContextTokens, threads, &runtime->abort);
-            runtime->kept_threads = runtime->kept ? threads : 0;
-        }
-        ctx = runtime->kept;
+        ctx = runtime->EnsureKept(threads);
         if (ctx) {
             runtime->abort.epoch.store(epoch);
             cells = &runtime->kept_tokens;
@@ -302,8 +447,7 @@ Result Format(Runtime* runtime, const std::string& transcript, const std::string
     bool decode_failed = false;
     bool cancelled = false;
     for (size_t offset = reused; offset < prompt_tokens.size();) {
-        // Ends where a fresh context's batch ends (see ReusableTokens).
-        const size_t end = std::min(prompt_tokens.size(), (offset / size_t(kBatch) + 1) * size_t(kBatch));
+        const size_t end = NextBatchEnd(offset, prompt_tokens.size(), size_t(kBatch));
         llama_batch batch = llama_batch_get_one(prompt_tokens.data() + offset, int32_t(end - offset));
         const int32_t status = llama_decode(ctx, batch);
         if (status != 0) {

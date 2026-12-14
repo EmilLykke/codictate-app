@@ -14,11 +14,23 @@ class S1MiniFormatter(
     private val detector: LanguageDetector,
 ) {
     /** Why S1-mini must not touch [transcript], or null when it may. */
-    fun ineligibilityReason(transcript: String, languageId: String): String? {
-        if (transcript.contains("<|") || transcript.contains("|>")) return "transcript holds protocol tokens"
-        if (!EnglishGate.isConfidentEnglish(transcript, languageId, detector)) return "not confidently English"
-        return null
-    }
+    fun ineligibilityReason(transcript: String, languageId: String): String? =
+        protocolReason(transcript) ?: languageReason(transcript, languageId)
+
+    /** The part of [ineligibilityReason] that must pass before S1-mini sees [transcript]. Instant. */
+    fun protocolReason(transcript: String): String? =
+        if (transcript.contains("<|") || transcript.contains("|>")) "transcript holds protocol tokens" else null
+
+    /**
+     * The English gate's part of [ineligibilityReason]: binder calls to the system's language
+     * detector, about 200 ms for a sentence on the moto g06 power under Auto-detect, instant for
+     * a picked language.
+     */
+    fun languageReason(transcript: String, languageId: String): String? =
+        if (EnglishGate.isConfidentEnglish(transcript, languageId, detector)) null else "not confidently English"
+
+    /** Whether [languageReason] asks the detector (Auto-detect), rather than answering at once. */
+    fun languageGateDetects(languageId: String): Boolean = languageId == SpeechModel.AUTOMATIC_LANGUAGE_ID
 
     /**
      * The cleaned transcript; an empty string is a successful cleanup with no output. Throws

@@ -16,6 +16,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -169,18 +171,22 @@ class FormattingManager internal constructor(
     get() = settings.formattingModel == S1Mini.MODEL_S1_MINI
 
   /**
-   * Loads S1-mini while the user speaks, when it is selected and installed and the turn can be
-   * English (`en`, or Auto-detect, after the Speech Model's Language Lock). Fire-and-forget.
+   * Gets S1-mini ready while the user speaks, when it is selected and installed and the turn
+   * can be English (`en`, or Auto-detect, after the Speech Model's Language Lock): pages in the
+   * part of its file the page cache lost, loads it, and reads the prompt prefix of a turn with
+   * the current style and context, so the turn reads only its transcript. Every recording, not
+   * only the first: each part is cheap when it is done. The Speech Model's transcription holds
+   * it back ([S1MiniRunner.holdingPrewarm]); a turn that comes first waits for it. Fire-and-forget.
    */
   fun prewarmForRecording(model: SpeechModel) {
-    if (!isSelected || !modelIsReady || runner.isLoaded) return
+    if (!isSelected || !modelIsReady) return
     val languageId = model.resolvedLanguageId(settings.transcriptionLanguageId)
     if (languageId != "en" && languageId != SpeechModel.AUTOMATIC_LANGUAGE_ID) return
     val path = modelFile.absolutePath
+    val style = settings.formattingStyle
+    val context = settings.formattingContext
     scope.launch {
-      val started = SystemClock.elapsedRealtime()
-      val loaded = runner.prewarm(path)
-      Log.i(TAG, "Prewarm ${if (loaded) "loaded S1-mini" else "failed"} in ${SystemClock.elapsedRealtime() - started} ms")
+      if (!runner.prewarm(path, style, context)) Log.w(TAG, "Prewarm failed")
     }
   }
 
@@ -198,23 +204,43 @@ class FormattingManager internal constructor(
   /**
    * S1-mini on [transcript] when it is selected, installed and the transcript is confidently
    * English; [transcript] unchanged otherwise. Never throws.
+   *
+   * Under Auto-detect the English gate's detector calls (about 200 ms) run while S1-mini
+   * already reads the transcript: a transcript the gate rejects has its run cancelled and is
+   * delivered unchanged, as if S1-mini had never started. The protocol-token check comes first.
    */
   suspend fun formatIfEligible(transcript: String, languageId: String): String {
     if (!isSelected || !modelIsReady) return transcript
     val started = SystemClock.elapsedRealtime()
     return try {
-      val reason = formatter.ineligibilityReason(transcript, languageId)
-      val gateMs = SystemClock.elapsedRealtime() - started
-      if (reason != null) {
-        Log.i(TAG, "Not formatting: $reason (language $languageId, gate $gateMs ms)")
-        return transcript
-      }
+      val detects = formatter.languageGateDetects(languageId)
+      (formatter.protocolReason(transcript) ?: if (detects) null else formatter.languageReason(transcript, languageId))
+        ?.let { reason ->
+          Log.i(TAG, "Not formatting: $reason (language $languageId)")
+          return transcript
+        }
       val style = settings.formattingStyle
       val context = settings.formattingContext
       val budgetMs = TIME_BUDGET_BASE_MS + TIME_BUDGET_PER_CHAR_MS * transcript.length
-      val formatted = withTimeoutOrNull(budgetMs) {
-        formatter.format(transcript, modelFile.absolutePath, style, context)
+      var gateMs = 0L
+      var rejected = false
+      val formatted = coroutineScope {
+        val run = async {
+          withTimeoutOrNull(budgetMs) { formatter.format(transcript, modelFile.absolutePath, style, context) }
+        }
+        if (detects) {
+          val reason = formatter.languageReason(transcript, languageId)
+          gateMs = SystemClock.elapsedRealtime() - started
+          if (reason != null) {
+            rejected = true
+            run.cancel()
+            Log.i(TAG, "Not formatting: $reason (language $languageId, gate $gateMs ms)")
+            return@coroutineScope null
+          }
+        }
+        run.await()
       }
+      if (rejected) return transcript
       val totalMs = SystemClock.elapsedRealtime() - started
       if (formatted == null) {
         Log.w(TAG, "Preserving raw transcript: S1-mini took over $budgetMs ms")

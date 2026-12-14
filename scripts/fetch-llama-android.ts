@@ -5,8 +5,8 @@
  * `llama.h` and the ggml headers it includes) into `vendors/android/`. It runs
  * S1-mini, the optional English Formatting Model.
  *
- * The zip is our own NDK build of llama.cpp at iOS's tag
- * (scripts/build-llama-android.sh, docs/adr/0006), published on a vendor-scoped prerelease of this repo and
+ * The zip is our own NDK build of llama.cpp at iOS's tag with one ggml patch of
+ * ours (scripts/build-llama-android.sh, third-party/llama.cpp/, docs/adr/0006), published on a vendor-scoped prerelease of this repo and
  * verified against the sha256 pinned in `vendor-manifest.ts`. Run before
  * `expo prebuild --platform android` (`prebuild:android` chains it). Gradle never
  * downloads anything: the module's CMakeLists fails with one clear message when
