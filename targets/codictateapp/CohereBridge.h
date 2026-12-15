@@ -5,8 +5,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// Thin Objective-C wrapper around the cohere C API that the crispasr ASR
 /// Harness exports.  crispasr's cohere backend is the only runtime that can read
 /// the Danish hviske GGUF weights; whisper.cpp and llama.cpp cannot read them at
-/// all.  Same shape as WhisperBridge: load a model, transcribe a WAV file, then
-/// free the model.  All heavy work runs on a serial background queue; the
+/// all.  Load a model, transcribe a recording slice by slice, then free the
+/// model.  All heavy work runs on a serial background queue; the
 /// completion handler is called on the main queue.
 @interface CohereBridge : NSObject
 
@@ -21,17 +21,22 @@ NS_ASSUME_NONNULL_BEGIN
 /// Returns YES on success.
 - (BOOL)loadModelAtPath:(NSString *)path;
 
-/// Transcribe a 16-kHz mono PCM WAV file.
-/// @param wavPath  Absolute path to the WAV file produced by AudioRecorder.
+/// Transcribe one slice of 16-kHz mono float PCM: `range` counts samples (floats) in
+/// `samples`.  CohereEngine cuts the recording (AudioSlicer) and calls this once per slice,
+/// never with the whole recording.
 /// @param language ISO-639-1 code, e.g. "da".  Not nullable on purpose: upstream
 ///                 autodetect is unimplemented, so NULL would silently produce a
 ///                 wrong-language transcript rather than an error.
-/// @param completion  Called on the main queue with the transcript (or nil on
-///                    error) and an optional error string.
-- (void)transcribeWavFile:(NSString *)wavPath
+/// @param completion  Called on the main queue with the trimmed transcript ("" when nothing
+///                    was heard, or when it is not valid UTF-8), or nil and an error string.
+- (void)transcribeSamples:(NSData *)samples
+                    range:(NSRange)range
                  language:(NSString *)language
                completion:(void (^)(NSString * _Nullable transcript,
                                     NSString * _Nullable errorMessage))completion;
+
+/// Reads a WAV as 16 kHz mono float32 PCM (WavPCMReader), packed as `float`s.
++ (nullable NSData *)readWavAsPCMF32AtPath:(NSString *)path error:(NSError **)error;
 
 /// Release the loaded model and free all native memory.
 - (void)unloadModel;

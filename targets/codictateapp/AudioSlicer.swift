@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where Codictate cuts a recording before the ekko Speech Model sees it. A Swift port of
+/// Where Codictate cuts a recording before parakeet.cpp or hviske sees it. A Swift port of
 /// desktop's `planVadSlices` (codictate `src/bun/utils/whisper/engines/vad-slices.ts`), loudness
 /// path only: iOS has no Silero pass, so speech always comes from loudness. Pure: samples in,
 /// slices out. Keep it in step with desktop; the slice boundaries must match it sample for sample.
@@ -16,7 +16,8 @@ import Foundation
 ///    (a gap between speech runs or a pause inside one; the later of two equal ones), else at
 ///    the centre of the quietest 100 ms.
 /// 5. Slices with too little speech are dropped, and each slice keeps `padMs` of real audio on
-///    both sides, never overlapping a neighbour and never past the cap.
+///    both sides, never overlapping a neighbour and never past the cap. With `minSoloSpeechMs`
+///    (hviske's only, not desktop's), a slice with little speech first joins a neighbour.
 enum AudioSlicer {
 
     /// Sample offsets at the audio's own rate. `endSample` is exclusive.
@@ -39,6 +40,9 @@ enum AudioSlicer {
         /// When set, a frame this many dB or more under the recording's speech level (the 90th
         /// percentile of its frame levels) is silent too, however far it is above the noise floor.
         var pauseBelowSpeechDb: Double?
+        /// When set, a slice with less speech than this is never decoded alone: it joins the slice
+        /// before it (the first one joins the one after it) when the two fit under the cap.
+        var minSoloSpeechMs: Double?
 
         /// Desktop's `DEFAULT_VAD_SLICE_OPTIONS`.
         static let defaults = Options()
@@ -50,6 +54,23 @@ enum AudioSlicer {
         static let ekko: Options = {
             var options = Options()
             options.pauseBelowSpeechDb = 35
+            return options
+        }()
+
+        /// hviske's slices, which desktop does not have (desktop's crispasr cuts hviske's
+        /// recordings over 30 s with Silero VAD instead): ekko's pause rule, and any pause over
+        /// 700 ms ends a slice. hviske writes about one utterance per decode: given a slice with a
+        /// long pause in it, it often stops at the pause and drops the speech on one side of it.
+        /// On a 5 min Danish FLEURS clip, 1500 ms (ekko's) lost 4 sentences, 1000 ms lost 2,
+        /// 700 ms none; 500 ms lost none either but cut more sentences in two. Alone, a breath or
+        /// click after a pause comes back as an invented word ("Ja", "DR2"), so a slice with under
+        /// 1.5 s of speech joins a neighbour, where hviske ignores it as it did before slicing
+        /// (docs/android-model-measurements-2026-12.md). Android: `AudioSlicer.Options.HVISKE`.
+        static let hviske: Options = {
+            var options = Options()
+            options.maxMergeGapMs = 700
+            options.pauseBelowSpeechDb = 35
+            options.minSoloSpeechMs = 1500
             return options
         }()
     }
@@ -106,6 +127,9 @@ enum AudioSlicer {
                 || speechWithin(speech, Span(start: slice.start, end: slice.end)) >= minSpeech {
                 kept.append(slice)
             }
+        }
+        if let minSoloSpeechMs = options.minSoloSpeechMs {
+            kept = joinShortSlices(kept, speech: speech, minSolo: toSamples(minSoloSpeechMs), cap: speechCap)
         }
 
         // Each side of a gap takes up to `pad` of it, and the rest is in no slice. A gap too
@@ -387,6 +411,26 @@ enum AudioSlicer {
     }
 
     /// How many samples of `speech` (sorted, disjoint) fall inside `span`.
+    /// Each slice with less than `minSolo` samples of speech joined to the slice before it, or the
+    /// first one to the slice after it, when the joined slice spans at most `cap` samples.
+    private static func joinShortSlices(
+        _ slices: [PlannedSlice], speech: [Span], minSolo: Int, cap: Int
+    ) -> [PlannedSlice] {
+        let isShort = { (slice: PlannedSlice) in
+            speechWithin(speech, Span(start: slice.start, end: slice.end)) < minSolo
+        }
+        var joined: [PlannedSlice] = []
+        for slice in slices {
+            if let last = joined.last, slice.end - last.start <= cap,
+               isShort(slice) || (joined.count == 1 && isShort(last)) {
+                joined[joined.count - 1] = PlannedSlice(start: last.start, end: slice.end, startsAtCut: last.startsAtCut)
+            } else {
+                joined.append(slice)
+            }
+        }
+        return joined
+    }
+
     private static func speechWithin(_ speech: [Span], _ span: Span) -> Int {
         var total = 0
         for region in speech {

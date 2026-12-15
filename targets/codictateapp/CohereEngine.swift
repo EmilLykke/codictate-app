@@ -3,6 +3,14 @@ import Foundation
 /// Danish hviske backend. Wraps the ObjC++ CohereBridge, which runs crispasr's
 /// cohere backend -- the only runtime that can read the hviske GGUF weights --
 /// loading them from the path the `ModelPathProvider` resolves in the App Group container.
+///
+/// Codictate cuts the recording itself (`AudioSlicer.Options.hviske`) and transcribes slice by
+/// slice, in order, joining the texts with one space, as `ParakeetCppEngine` does. Never the
+/// whole recording in one call: crispasr would cut it into 30 s windows itself, and hviske
+/// writes about one utterance per decode, so a window holding a long pause often lost the speech
+/// on one side of it (a 5 min Danish recording came back with 417 of its 577 words on Android,
+/// which calls the same `cohere_transcribe`). Slices also cap the model's memory. A cancelled
+/// transcription finishes the slice running and stops before the next one.
 /// `@unchecked Sendable`: every use of the bridge and the loaded-model state runs on the main
 /// queue; `allowsGPU` is set only between runs (the Dictation AU's serial chain).
 final class CohereEngine: TranscriptionEngine, @unchecked Sendable {
@@ -11,6 +19,8 @@ final class CohereEngine: TranscriptionEngine, @unchecked Sendable {
     /// A wrong code produces a fluent wrong-language transcript and never an error,
     /// so this is the one place the value is allowed to be decided.
     static let pinnedLanguageId = "da"
+
+    private static let sampleRate = 16_000
 
     /// Metal for the next load (the Host's setting). The Dictation AU turns it off after a
     /// Metal fault; a model loaded the other way is loaded again.
@@ -29,7 +39,24 @@ final class CohereEngine: TranscriptionEngine, @unchecked Sendable {
     /// other Transcription Language before a Dictation turn starts.
     func transcribe(wavPath: String, languageId: String) async throws -> String {
         let modelPath = try await modelPath(.hviske)
-        return try await runBridge(wavPath: wavPath, modelPath: modelPath)
+        let started = Date()
+        let samples = try CohereBridge.readWavAsPCMF32(atPath: wavPath)
+        let slices = try samples.withUnsafeBytes { raw in
+            try AudioSlicer.plan(
+                samples: raw.bindMemory(to: Float.self), sampleRate: Self.sampleRate, options: .hviske)
+        }
+        guard !slices.isEmpty else { throw TranscriptionEngineError.noSpeech }
+
+        var texts: [String] = []
+        for slice in slices {
+            try Task.checkCancellation()
+            let range = NSRange(location: slice.startSample, length: slice.endSample - slice.startSample)
+            texts.append(try await runBridge(samples: samples, range: range, modelPath: modelPath))
+        }
+        let transcript = ParakeetCppEngine.joinSliceTexts(texts)
+        NSLog("[CohereEngine] hviske: transcribed \(slices.count) slices in \(String(format: "%.2f", Date().timeIntervalSince(started)))s, \(transcript.count) characters")
+        guard !transcript.isEmpty else { throw TranscriptionEngineError.noSpeech }
+        return transcript
     }
 
     /// Resolves the model and loads it, so the next `transcribe` finds it loaded.
@@ -67,7 +94,8 @@ final class CohereEngine: TranscriptionEngine, @unchecked Sendable {
         loadedWithGPU = allowsGPU
     }
 
-    private func runBridge(wavPath: String, modelPath: String) async throws -> String {
+    /// One slice's trimmed text ("" when nothing was heard).
+    private func runBridge(samples: Data, range: NSRange, modelPath: String) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.main.async { [weak self] in
                 guard let self else {
@@ -85,19 +113,18 @@ final class CohereEngine: TranscriptionEngine, @unchecked Sendable {
                     return
                 }
 
-                self.bridge.transcribeWavFile(
-                    wavPath,
+                self.bridge.transcribeSamples(
+                    samples,
+                    range: range,
                     language: Self.pinnedLanguageId
                 ) { transcript, errorMsg in
-                    if let text = transcript, !text.isEmpty {
-                        continuation.resume(returning: text)
-                    } else if let errorMsg {
+                    if let transcript {
+                        continuation.resume(returning: transcript)
+                    } else {
                         continuation.resume(throwing: NSError(
                             domain: "CohereEngine", code: 3,
-                            userInfo: [NSLocalizedDescriptionKey: errorMsg]
+                            userInfo: [NSLocalizedDescriptionKey: errorMsg ?? "Danish transcription failed."]
                         ))
-                    } else {
-                        continuation.resume(throwing: TranscriptionEngineError.noSpeech)
                     }
                 }
             }

@@ -7,7 +7,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Where Codictate cuts a recording before parakeet.cpp sees it. A Kotlin port of
+ * Where Codictate cuts a recording before parakeet.cpp or hviske sees it. A Kotlin port of
  * `targets/codictateapp/AudioSlicer.swift`, itself a port of desktop's `planVadSlices`
  * (codictate `src/bun/utils/whisper/engines/vad-slices.ts`), loudness path only: there is no
  * Silero pass, so speech always comes from loudness. Pure: samples in, slices out. Keep it in
@@ -24,7 +24,8 @@ import kotlin.math.min
  *    (a gap between speech runs or a pause inside one; the later of two equal ones), else at
  *    the centre of the quietest 100 ms.
  * 5. Slices with too little speech are dropped, and each slice keeps `padMs` of real audio on
- *    both sides, never overlapping a neighbour and never past the cap.
+ *    both sides, never overlapping a neighbour and never past the cap. With `minSoloSpeechMs`
+ *    (hviske's only, not desktop's), a slice with little speech first joins a neighbour.
  */
 internal object AudioSlicer {
 
@@ -47,6 +48,11 @@ internal object AudioSlicer {
          * percentile of its frame levels) is silent too, however far it is above the noise floor.
          */
         val pauseBelowSpeechDb: Double? = null,
+        /**
+         * When set, a slice with less speech than this is never decoded alone: it joins the slice
+         * before it (the first one joins the one after it) when the two fit under the cap.
+         */
+        val minSoloSpeechMs: Double? = null,
     ) {
         companion object {
             /** Desktop's `DEFAULT_VAD_SLICE_OPTIONS`: Parakeet V3 and Fluid Speech Pro. */
@@ -59,6 +65,19 @@ internal object AudioSlicer {
              * one slice (desktop #108).
              */
             val EKKO = Options(pauseBelowSpeechDb = 35.0)
+
+            /**
+             * hviske's slices, which desktop does not have (desktop's crispasr cuts hviske's
+             * recordings over 30 s with Silero VAD instead): ekko's pause rule, and any pause
+             * over 700 ms ends a slice. hviske writes about one utterance per decode: given a
+             * slice with a long pause in it, it often stops at the pause and drops the speech on
+             * one side of it. On a 5 min Danish FLEURS clip, 1500 ms (ekko's) lost 4 sentences,
+             * 1000 ms lost 2, 700 ms none; 500 ms lost none either but cut more sentences in two.
+             * Alone, a breath or click after a pause comes back as an invented word ("Ja",
+             * "DR2"), so a slice with under 1.5 s of speech joins a neighbour, where hviske
+             * ignores it as it did before slicing (docs/android-model-measurements-2026-12.md).
+             */
+            val HVISKE = Options(maxMergeGapMs = 700.0, pauseBelowSpeechDb = 35.0, minSoloSpeechMs = 1500.0)
         }
     }
 
@@ -91,11 +110,13 @@ internal object AudioSlicer {
         // A piece of a cut-up stretch of speech is never dropped, however short: it is that
         // speech's end.
         val minSpeech = toSamples(options.minSpeechMs)
-        val kept = planned.filterIndexed { i, slice ->
+        val filtered = planned.filterIndexed { i, slice ->
             val nextStartsAtCut = i + 1 < planned.size && planned[i + 1].startsAtCut
             slice.startsAtCut || nextStartsAtCut ||
                 speechWithin(speech, Span(slice.start, slice.end)) >= minSpeech
         }
+        val kept = options.minSoloSpeechMs?.let { joinShortSlices(filtered, speech, toSamples(it), speechCap) }
+            ?: filtered
 
         // Each side of a gap takes up to `pad` of it, and the rest is in no slice. A gap too
         // short for both pads is split at its middle, so at a forced cut neighbours meet there.
@@ -365,6 +386,29 @@ internal object AudioSlicer {
             while (next < speech.size && speech[next].end <= start) next += 1
         }
         return slices
+    }
+
+    /**
+     * Each slice with less than `minSolo` samples of speech joined to the slice before it, or the
+     * first one to the slice after it, when the joined slice spans at most `cap` samples.
+     */
+    private fun joinShortSlices(
+        slices: List<PlannedSlice>,
+        speech: List<Span>,
+        minSolo: Int,
+        cap: Int,
+    ): List<PlannedSlice> {
+        val isShort = { slice: PlannedSlice -> speechWithin(speech, Span(slice.start, slice.end)) < minSolo }
+        val joined = mutableListOf<PlannedSlice>()
+        for (slice in slices) {
+            val last = joined.lastOrNull()
+            if (last != null && slice.end - last.start <= cap && (isShort(slice) || (joined.size == 1 && isShort(last)))) {
+                joined[joined.size - 1] = PlannedSlice(last.start, slice.end, last.startsAtCut)
+            } else {
+                joined.add(slice)
+            }
+        }
+        return joined
     }
 
     /** How many samples of `speech` (sorted, disjoint) fall inside `span`. */

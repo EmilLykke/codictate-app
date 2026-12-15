@@ -4,7 +4,8 @@
 // errors).
 //
 // Same parameters as CohereBridge.mm: the context's defaults (greedy, with
-// punctuation) and cohere_transcribe with an explicit language. Android is CPU
+// punctuation) and cohere_transcribe with an explicit language, once per slice
+// CohereEngine.kt cut (AudioSlicer), never over the whole recording. Android is CPU
 // only (ADR-0006) and sets the thread count; iOS keeps crispasr's default.
 // Silent, where iOS leaves the default verbosity: it only prints to stderr.
 //
@@ -77,26 +78,44 @@ JNIEXPORT void JNICALL Java_app_codictate_dictation_engine_CohereNative_free(JNI
     __android_log_print(ANDROID_LOG_INFO, kTag, "[Cohere] Model unloaded.");
 }
 
-// Transcribes a WAV file in `language` (ISO-639-1; empty means Danish). Returns
-// the transcript as raw UTF-8 bytes (untrimmed; empty when nothing was heard),
-// or throws IllegalStateException with the message the Host shows. Bytes, not a
-// jstring: NewStringUTF takes Modified UTF-8.
+// Reads a WAV as 16 kHz mono float PCM, or throws IllegalStateException with
+// the message the Host shows.
+JNIEXPORT jfloatArray JNICALL Java_app_codictate_dictation_engine_CohereNative_readWav(JNIEnv* env, jobject,
+                                                                                      jstring jWavPath) {
+    std::vector<float> pcm;
+    std::string read_error;
+    if (!codictate::ReadWavAsPCMF32(ToStdString(env, jWavPath), pcm, read_error)) {
+        ThrowIllegalState(env, read_error.empty() ? "Failed to read audio file." : read_error);
+        return nullptr;
+    }
+    jfloatArray out = env->NewFloatArray(jsize(pcm.size()));
+    if (!out) return nullptr; // OutOfMemoryError is pending
+    env->SetFloatArrayRegion(out, 0, jsize(pcm.size()), pcm.data());
+    return out;
+}
+
+// Transcribes samples[start, end) (16 kHz mono, one slice) in `language`
+// (ISO-639-1; empty means Danish). Returns the transcript as raw UTF-8 bytes
+// (untrimmed; empty when nothing was heard), or throws IllegalStateException
+// with the message the Host shows. Bytes, not a jstring: NewStringUTF takes
+// Modified UTF-8.
 JNIEXPORT jbyteArray JNICALL Java_app_codictate_dictation_engine_CohereNative_transcribe(JNIEnv* env, jobject,
                                                                                           jlong jHandle,
-                                                                                          jstring jWavPath,
+                                                                                          jfloatArray jSamples,
+                                                                                          jint start, jint end,
                                                                                           jstring jLanguage) {
     cohere_context* ctx = FromLong(jHandle);
     if (!ctx) {
         ThrowIllegalState(env, "Danish model is not loaded.");
         return nullptr;
     }
-
-    std::vector<float> pcm;
-    std::string read_error;
-    if (!codictate::ReadWavAsPCMF32(ToStdString(env, jWavPath), pcm, read_error) || pcm.empty()) {
-        ThrowIllegalState(env, read_error.empty() ? "Failed to read audio file." : read_error);
+    const jsize total = env->GetArrayLength(jSamples);
+    if (start < 0 || end <= start || end > total) {
+        ThrowIllegalState(env, "Slice is out of range.");
         return nullptr;
     }
+    std::vector<float> pcm(size_t(end - start));
+    env->GetFloatArrayRegion(jSamples, start, end - start, pcm.data());
 
     std::string language = ToStdString(env, jLanguage);
     if (language.empty()) language = kCohereFallbackLanguage;

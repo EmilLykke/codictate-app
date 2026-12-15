@@ -65,7 +65,8 @@ static NSString *const kCohereFallbackLanguage = @"da";
     return YES;
 }
 
-- (void)transcribeWavFile:(NSString *)wavPath
+- (void)transcribeSamples:(NSData *)samples
+                    range:(NSRange)range
                  language:(NSString *)language
                completion:(void (^)(NSString * _Nullable, NSString * _Nullable))completion {
 
@@ -75,24 +76,22 @@ static NSString *const kCohereFallbackLanguage = @"da";
         });
         return;
     }
+    if (range.length == 0 || NSMaxRange(range) > samples.length / sizeof(float)) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            completion(nil, @"Slice is out of range.");
+        });
+        return;
+    }
 
     struct cohere_context *ctx = _ctx;
     NSString *lang = language.length > 0 ? language : kCohereFallbackLanguage;
 
     dispatch_async(_queue, ^{
-        // Read WAV into float PCM
-        NSError *readError = nil;
-        std::vector<float> pcm = CodictateReadWavAsPCMF32(wavPath, &readError);
-
-        if (readError || pcm.empty()) {
-            NSString *msg = readError.localizedDescription ?: @"Failed to read audio file.";
-            dispatch_async(dispatch_get_main_queue(), ^{ completion(nil, msg); });
-            return;
-        }
+        const float *pcm = static_cast<const float *>(samples.bytes) + range.location;
 
         // Run inference.  cohere_transcribe returns a malloc'd UTF-8 string the
         // caller owns.
-        char *raw = cohere_transcribe(ctx, pcm.data(), (int)pcm.size(), lang.UTF8String);
+        char *raw = cohere_transcribe(ctx, pcm, (int)range.length, lang.UTF8String);
         if (!raw) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 completion(nil, @"Danish transcription failed.");
@@ -107,9 +106,24 @@ static NSString *const kCohereFallbackLanguage = @"da";
             stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            completion(trimmed.length > 0 ? trimmed : nil, nil);
+            completion(trimmed, nil);
         });
     });
+}
+
++ (NSData *)readWavAsPCMF32AtPath:(NSString *)path error:(NSError **)error {
+    NSError *readError = nil;
+    std::vector<float> pcm = CodictateReadWavAsPCMF32(path, &readError);
+    if (readError) {
+        if (error) {
+            *error = [NSError errorWithDomain:@"CohereBridge" code:1 userInfo:@{
+                NSLocalizedDescriptionKey: readError.localizedDescription ?: @"Failed to read audio file.",
+                NSUnderlyingErrorKey: readError,
+            }];
+        }
+        return nil;
+    }
+    return [NSData dataWithBytes:pcm.data() length:pcm.size() * sizeof(float)];
 }
 
 - (void)unloadModel {

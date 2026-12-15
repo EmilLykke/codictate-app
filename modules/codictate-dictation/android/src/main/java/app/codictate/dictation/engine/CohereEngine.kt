@@ -2,7 +2,10 @@ package app.codictate.dictation.engine
 
 import android.os.SystemClock
 import android.util.Log
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -13,9 +16,16 @@ import kotlinx.coroutines.withContext
  * Runs `hviske-v5-tiny-q5_0.gguf` on the CPU (ADR-0006). hviske is not Cohere Transcribe
  * ([CohereTranscribeEngine]): other weights, another backend, Danish only.
  *
+ * Codictate cuts the recording itself ([AudioSlicer.Options.HVISKE]) and transcribes slice by
+ * slice, in order, joining the texts with one space, as [ParakeetCppEngine] does. Never the
+ * whole recording in one call: crispasr would cut it into 30 s windows itself, and hviske
+ * writes about one utterance per decode, so a window holding a long pause often lost the speech
+ * on one side of it (a 5 min Danish recording came back with 417 of its 577 words). Slices
+ * also cap the model's memory. A recording with no speech throws [NoSpeechException].
+ *
  * The model loads on the first [warmUp] or [transcribe], on [Dispatchers.IO]; decoding runs on
  * [Dispatchers.Default]. Calls are serialized. cohere has no abort hook, so a cancelled
- * [transcribe] finishes its native run before the cancellation propagates.
+ * [transcribe] finishes the slice running and stops before the next one.
  *
  * [release] may be called from any thread and never blocks on a running transcription: the
  * model is freed at once, or when that transcription returns.
@@ -40,6 +50,7 @@ class CohereEngine(private val modelPath: String) : TranscriptionEngine {
      * Transcription Language before a Dictation turn starts.
      */
     override suspend fun transcribe(wavPath: String, languageId: String): String = calls.withLock {
+        val started = SystemClock.elapsedRealtime()
         withContext(Dispatchers.IO) { loadIfNeeded() }
         val running = synchronized(lock) {
             check(!released) { RELEASED }
@@ -47,12 +58,32 @@ class CohereEngine(private val modelPath: String) : TranscriptionEngine {
             handle
         }
         try {
-            val started = SystemClock.elapsedRealtime()
-            val bytes = withContext(Dispatchers.Default) {
-                CohereNative.transcribe(running, wavPath, PINNED_LANGUAGE)
+            val samples = withContext(Dispatchers.IO) { CohereNative.readWav(wavPath) }
+            val audioSeconds = samples.size.toDouble() / SAMPLE_RATE
+            val slices = withContext(Dispatchers.Default) {
+                AudioSlicer.plan(samples, SAMPLE_RATE, AudioSlicer.Options.HVISKE)
             }
-            Log.i(TAG, "[Cohere] transcribed in ${SystemClock.elapsedRealtime() - started} ms ($PINNED_LANGUAGE)")
-            val text = decodeStrictUtf8(bytes, "[Cohere]").trim()
+            if (slices.isEmpty()) {
+                Log.i(TAG, "[Cohere] %.1f s audio: no speech (0 slices)".format(Locale.ROOT, audioSeconds))
+                throw NoSpeechException()
+            }
+            val texts = ArrayList<String>(slices.size)
+            for (slice in slices) {
+                currentCoroutineContext().ensureActive()
+                val bytes = withContext(Dispatchers.Default) {
+                    CohereNative.transcribe(running, samples, slice.startSample, slice.endSample, PINNED_LANGUAGE)
+                }
+                texts.add(decodeStrictUtf8(bytes, "[Cohere]").trim())
+            }
+            val text = ParakeetCppEngine.joinSliceTexts(texts)
+            val seconds = (SystemClock.elapsedRealtime() - started) / 1000.0
+            Log.i(
+                TAG,
+                "[Cohere] transcribed %.1f s audio in %.2f s (RTF %.3f), %d slices (%s)".format(
+                    Locale.ROOT, audioSeconds, seconds, if (audioSeconds > 0) seconds / audioSeconds else 0.0,
+                    slices.size, PINNED_LANGUAGE,
+                ),
+            )
             if (text.isEmpty()) throw NoSpeechException()
             text
         } finally {
@@ -106,6 +137,7 @@ class CohereEngine(private val modelPath: String) : TranscriptionEngine {
     private companion object {
         const val TAG = "CrispAsr"
         const val RELEASED = "The Danish speech engine was released."
+        private const val SAMPLE_RATE = 16_000
 
         /**
          * hviske is Danish only, so the language is pinned rather than passed through: a
@@ -135,10 +167,13 @@ internal object CohereNative {
     /** Frees the model behind [handle]. Never while a [transcribe] on it runs. */
     external fun free(handle: Long)
 
+    /** Reads a WAV as 16 kHz mono float PCM. Throws [IllegalStateException] when it cannot. */
+    external fun readWav(wavPath: String): FloatArray
+
     /**
-     * Transcribes a WAV file in an ISO-639-1 language (`da`; empty also means Danish).
-     * Returns the untrimmed transcript as UTF-8, empty when nothing was heard. Throws
-     * [IllegalStateException] with the message the Host shows.
+     * Transcribes `samples[start, end)` as one slice in an ISO-639-1 language (`da`; empty also
+     * means Danish). Returns the untrimmed transcript as UTF-8, empty when nothing was heard.
+     * Throws [IllegalStateException] with the message the Host shows.
      */
-    external fun transcribe(handle: Long, wavPath: String, language: String): ByteArray
+    external fun transcribe(handle: Long, samples: FloatArray, start: Int, end: Int, language: String): ByteArray
 }
