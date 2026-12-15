@@ -16,6 +16,19 @@ follow Koffeelab's (`koffeelab-app/docs/release/play.md` and
 Lines marked **Check:** could not be confirmed from the code or an official
 page; confirm them in Console.
 
+## Decisions
+
+- **App name:** `Codictate: AI Dictation`, as on the App Store (listing.md).
+- **Target audience:** 16 and over (Console's 16-17 and 18 and over groups;
+  declarations.md).
+- **Closed testers:** Koffeelab's tester Google Group plus a new Codictate
+  tester Google Group, aiming for 15+ testers (below).
+- **Lock screen:** a tap on the Quick Settings tile while the phone is locked
+  with a PIN, pattern or password asks to unlock first, then starts the
+  recording; the tile never records from the lock screen. A swipe-only lock
+  screen starts it directly. Stopping a running recording from the tile works
+  while locked (stopping never records).
+
 ## Order of steps
 
 1. **Before the first upload (code, other agents' work):**
@@ -65,15 +78,16 @@ Apply for production). Plan on Codictate needing its own 14 days; Koffeelab's
 test does not count for it. Check: right after creating the app, Codictate's
 Dashboard shows whether the closed-test step is listed for it.
 
-**Reusing Koffeelab's tester Google Group:** possible. Play takes any Google
-Group as a closed track's testers, and the same group can sit on both apps'
-tracks. But each member must still open **Codictate's** opt-in link, opt in,
-install Codictate and stay opted in for 14 days; being a Koffeelab tester does
-nothing for Codictate. Coffee people may not want a dictation app, so add the
-Koffeelab group **plus** a new `codictate-android-testers@googlegroups.com`
-for people who will actually dictate. Check: the Koffeelab group's real
-address (its doc gives `koffeelab-android-testers@googlegroups.com` as an
-example). No paid tester services.
+**Testers (decided):** Koffeelab's tester Google Group **plus** a new
+Codictate tester Google Group (for example
+`codictate-android-testers@googlegroups.com`) for people who will actually
+dictate, aiming for 15+. Play takes any Google Group as a closed track's
+testers, and the same group can sit on both apps' tracks. But each member must
+still open **Codictate's** opt-in link, opt in, install Codictate and stay
+opted in for 14 days; being a Koffeelab tester does nothing for Codictate.
+Check: the Koffeelab group's real address (its doc gives
+`koffeelab-android-testers@googlegroups.com` as an example). No paid tester
+services.
 
 ### Setup checklist
 
@@ -83,8 +97,8 @@ Steps from [Set up an open, closed or internal test](https://support.google.com/
   (create it as a custom closed track if it is not there) → Manage track.
 - [ ] Countries/regions: pick them (custom closed tracks do not support
   country targeting separately; Check: what Console offers on this track).
-- [ ] Testers tab → **Google Groups** → the group address(es). Members must
-  join the group before they can opt in.
+- [ ] Testers tab → **Google Groups** → the Koffeelab group and the new
+  Codictate group. Members must join the group before they can opt in.
 - [ ] Feedback URL or email (shown on the opt-in page):
   `https://codictate.app/support` or `emillykkeg@gmail.com`.
 - [ ] Save, then send the release with the AAB for review.
@@ -140,22 +154,27 @@ answers to fill in from the test:
   that the user starts it.
 - **Crash on older 64-bit phones** (no dotprod) until the `armv8-a` engine
   build exists (ADR-0006).
-- **Lock screen:** the tile can start a recording while the phone is locked
-  (`TileTurnActivity` has `showWhenLocked`; only "open the app" unlocks). The
-  text goes to the clipboard. Not a listed policy problem, but worth a
-  deliberate decision.
+- **Lock screen (decided, in the code):** a tile tap behind a secure lock
+  screen asks to unlock first (`TileService.unlockAndRun`) and records only
+  after; `TileTurnActivity` also refuses a turn while the device is still
+  locked. Only a swipe-only lock screen starts a turn directly.
 - Minor, not policy: `CodictateRecognitionService` and `VoiceInputActivity`
   are exported without a permission (by design, for other apps to call);
   hviske is CC BY-NC 4.0, fine while the app is free.
 
 ## Open questions for you
 
-1. App name: `Codictate: AI Dictation` (matches the App Store) or `Codictate`?
-2. Target audience: 16+ (suggested) or 13+ like Koffeelab?
-3. Category: Productivity or Tools?
-4. Countries for the closed test and for production.
-5. Testers: Koffeelab's group plus a new Codictate group, or a new group only?
-6. Danish listing translation: publish it with the English one?
-7. Keep `android:allowBackup="true"` (settings go into the user's own device
-   backup), or turn it off?
-8. Should the tile be allowed to record from the lock screen?
+Each has a recommended default; say if you want otherwise.
+
+1. Category: Productivity or Tools? **Recommended: Productivity**
+   (listing.md).
+2. Countries for the closed test and for production. **Recommended: the
+   countries where Codictate is on the App Store, or simply all countries.**
+3. Danish listing translation: publish it with the English one?
+   **Recommended: yes, publish Danish too** (listing.md has it).
+4. Device backup: keep `android:allowBackup="true"`? **Recommended: settings
+   yes, models and recordings no.** That is already how it works: settings go
+   into the user's own device backup, models sit in `noBackupFilesDir` and
+   recordings in the cache, which Android leaves out. The iPhone app matches:
+   its recordings folder and downloaded models are excluded from iCloud
+   Backup, settings are not.

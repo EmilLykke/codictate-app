@@ -244,7 +244,7 @@ final class KeyboardListenSession {
 
     private func beginCapture(suite: UserDefaults) {
         guard isRunning, !isCapturing else { return }
-        guard outputURL(suite: suite) != nil else {
+        guard let url = outputURL(suite: suite) else {
             KeyboardHostRecorder.shared.failPublic(suite, "Recording path missing.")
             return
         }
@@ -264,6 +264,7 @@ final class KeyboardListenSession {
         capturedSamples.removeAll(keepingCapacity: true)
         samplesLock.unlock()
         isCapturing = true
+        KeyboardHostRecorder.shared.deleteEarlierRecordings(keeping: url)
         KeyboardHostRecorder.shared.warmUpSpeechModelForRecording(suite: suite)
 
         suite.set(KeyboardDictationBridge.phaseRecording, forKey: KeyboardDictationBridge.phaseKey)
@@ -324,12 +325,7 @@ final class KeyboardListenSession {
         guard let name = suite.string(forKey: KeyboardDictationBridge.wavFileKey), !name.isEmpty else {
             return nil
         }
-        guard let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: KeyboardDictationBridge.suiteName
-        ) else { return nil }
-        let dir = container.appendingPathComponent("KeyboardRecordings", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent(name)
+        return KeyboardHostRecorder.recordingsDirectory()?.appendingPathComponent(name)
     }
 
     private func writeWAV(samples: [Float], to url: URL) throws {

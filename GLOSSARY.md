@@ -97,7 +97,9 @@ Android's system-wide way to start and stop a Dictation turn without opening Cod
 Its turns carry the Action Button's source (`intent`) and deliver the same way: the
 transcript goes into the field of a showing Codictate keyboard, else to the clipboard, never
 the app's draft. A tap while any turn records stops
-it. The tile shows the Host's state (off, Recording, Transcribing), and a blocked Dictation
+it, even on the lock screen. A tap that would start a turn while the phone is locked with a PIN, pattern or
+password asks to unlock first and starts the turn only after: it never records from the
+lock screen. The tile shows the Host's state (off, Recording, Transcribing), and a blocked Dictation
 Readiness shows its reason on the tile; a tap then opens the app instead of failing. The
 app's Settings offers to add it (Android 13 and later). Android only.
 _Avoid_: shortcut, toggle.

@@ -1,6 +1,7 @@
 package app.codictate.dictation.tile
 
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.StatusBarManager
 import android.content.ComponentName
@@ -85,8 +86,16 @@ class DictationTileService : TileService() {
     // Not from here: the tile's process is in the background, and Android 14 and later refuse
     // a microphone foreground service it starts (below 14 it would record silence). A
     // transparent Activity starts it while visible, an exemption-free path.
-    Log.i(TAG, "Tile: start through TileTurnActivity")
-    collapseInto(Intent(this, TileTurnActivity::class.java))
+    val startTurn = { collapseInto(Intent(this, TileTurnActivity::class.java)) }
+    // Never record from the lock screen: behind a PIN, pattern or password the user unlocks
+    // first and the turn starts after. A swipe-only lock screen starts it directly.
+    if (isLocked && isSecure) {
+      Log.i(TAG, "Tile: locked; asking to unlock before the turn")
+      unlockAndRun(startTurn)
+    } else {
+      Log.i(TAG, "Tile: start through TileTurnActivity")
+      startTurn()
+    }
   }
 
   private fun openApp() {
@@ -226,7 +235,9 @@ internal object DictationTile : HostListener {
 
 /**
  * Transparent and gone at once: starts a tile turn's microphone foreground service while it
- * is visible, which Android requires (the tile itself counts as background).
+ * is visible, which Android requires (the tile itself counts as background). It may show
+ * over a swipe-only lock screen, but never starts a turn while a secure one is up: the tile
+ * asks to unlock first ([TileService.unlockAndRun]), and this refuses anything that slips past.
  */
 class TileTurnActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -235,6 +246,30 @@ class TileTurnActivity : Activity() {
       finish()
       return
     }
+    val keyguard: KeyguardManager? = getSystemService(KeyguardManager::class.java)
+    if (keyguard == null || !keyguard.isDeviceLocked) {
+      startTurn()
+      return
+    }
+    // Still locked (the keyguard may not be gone yet right after unlockAndRun): ask again and
+    // start only once it is.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      Log.w("CodictateTile", "TileTurnActivity: device locked; no turn")
+      finish()
+      return
+    }
+    Log.i("CodictateTile", "TileTurnActivity: device locked; asking to unlock")
+    keyguard.requestDismissKeyguard(
+      this,
+      object : KeyguardManager.KeyguardDismissCallback() {
+        override fun onDismissSucceeded() = startTurn()
+        override fun onDismissCancelled() = finish()
+        override fun onDismissError() = finish()
+      },
+    )
+  }
+
+  private fun startTurn() {
     RecordingNotification.get(this).startTileTurn()
     finish()
   }

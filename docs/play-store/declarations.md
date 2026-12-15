@@ -83,7 +83,7 @@ a phone with the Base model already downloaded and notifications allowed.
 | **App access** | All functionality is available without special access (no account, no login). Optional reviewer note below. | answer/9859455 |
 | **Ads** | No ads. | answer/9859455 |
 | **Advertising ID** | Does not use advertising ID. The AAB has no `com.google.android.gms.permission.AD_ID`. Check: the question's exact wording in Console. | [Advertising ID](https://support.google.com/googleplay/android-developer/answer/6048248) |
-| **Target audience** | Suggested: 16-17 and 18 and over. Not designed for children. Check (founder call): 13 and over like Koffeelab also fits; Play notes 13-15 "may be considered to include children in some locales". | [Target audience and content](https://support.google.com/googleplay/android-developer/answer/9867159) |
+| **Target audience** | Decided: 16 and over, so the 16-17 and 18 and over groups. Not designed for children. (Play notes 13-15 "may be considered to include children in some locales".) | [Target audience and content](https://support.google.com/googleplay/android-developer/answer/9867159) |
 | **Content rating** | See below. | [Content ratings](https://support.google.com/googleplay/android-developer/answer/188189) |
 | **News, Government, Financial features, Health, Data safety** | Not a news app; not a government app; no financial features; no health features; Data safety in `data-safety.md`. | App content page |
 

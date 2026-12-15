@@ -29,8 +29,8 @@ name 30, short description 80, full description 4,000 characters.
 Codictate: AI Dictation
 ```
 
-The App Store name, as the site's `/ios` page gives it. Check: the name shown
-in App Store Connect today. Plain `Codictate` (9 chars) also works.
+The App Store name, as the site's `/ios` page gives it. Decided: this is the
+Play name. Check: the name shown in App Store Connect today matches.
 
 ### Short description (limit 80, 76 chars)
 
@@ -131,8 +131,8 @@ matches the Danish system UI on the test phone.
 - Website: `https://codictate.app`
 - Privacy policy: `https://codictate.app/privacy` (see
   [privacy-policy-additions.md](privacy-policy-additions.md) first).
-- Category: Productivity. Check: Tools is the other fit; iOS's JSON-LD says
-  `UtilitiesApplication`.
+- Category: Productivity (recommended default, still open in README.md). Tools
+  is the other fit; iOS's JSON-LD says `UtilitiesApplication`.
 
 ## Graphics checklist
 

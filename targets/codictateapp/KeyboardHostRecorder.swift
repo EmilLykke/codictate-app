@@ -533,6 +533,9 @@ final class KeyboardHostRecorder: NSObject {
 
     private var recorder: AVAudioRecorder?
     private var activeRecordingURL: URL?
+    /// File names of the recordings handed to `TranscriptionRouter` and not yet answered,
+    /// which `deleteEarlierRecordings(keeping:)` must leave alone. Main thread only.
+    private var recordingsBeingTranscribed: Set<String> = []
     private var pollTimer: Timer?
     private var autoStopTimer: Timer?
     private var keyboardKeepaliveTimer: Timer?
@@ -602,6 +605,9 @@ final class KeyboardHostRecorder: NSObject {
         FormattingManager.shared.installObserver()
         ModelManager.shared.activateBackgroundDownloads()
         DictationReadiness.shared.installObservers()
+        // Before `recoverStaleState`, which may start a pending turn's recording.
+        deleteLeftoverRecordings()
+        ModelManager.shared.excludeInstalledModelsFromBackup()
         recoverStaleState()
         resumeKeyboardListenSessionIfNeeded()
     }
@@ -1023,6 +1029,7 @@ final class KeyboardHostRecorder: NSObject {
             fail(suite, "Could not create recording path (App Group missing?).")
             return
         }
+        deleteEarlierRecordings(keeping: url)
 
         guard prepareRecordingSession(allowBackgroundWithoutActivate: false) else {
             fail(suite, "Audio session error. Open Codictate once, then try again.")
@@ -1358,8 +1365,14 @@ final class KeyboardHostRecorder: NSObject {
         TranscriptionRouter.shared.warmUpForRecording(suite: suite)
     }
 
+    /// Every Host recording is transcribed through here, so a new turn's
+    /// `deleteEarlierRecordings(keeping:)` never deletes one still being read. Main thread.
     func transcribeWav(atPath path: String, suite: UserDefaults, onComplete: ((String?) -> Void)? = nil) {
-        TranscriptionRouter.shared.transcribeWav(atPath: path, suite: suite) { transcript in
+        let name = (path as NSString).lastPathComponent
+        recordingsBeingTranscribed.insert(name)
+        // `TranscriptionRouter` answers every call exactly once, on the main thread.
+        TranscriptionRouter.shared.transcribeWav(atPath: path, suite: suite) { [weak self] transcript in
+            self?.recordingsBeingTranscribed.remove(name)
             onComplete?(transcript)
         }
     }
@@ -1712,12 +1725,7 @@ final class KeyboardHostRecorder: NSObject {
         guard let name = suite.string(forKey: KeyboardDictationBridge.wavFileKey), !name.isEmpty else {
             return nil
         }
-        guard let container = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: KeyboardDictationBridge.suiteName
-        ) else { return nil }
-        let dir = container.appendingPathComponent("KeyboardRecordings", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent(name)
+        return Self.recordingsDirectory()?.appendingPathComponent(name)
     }
 
     private func beginRecording(suite: UserDefaults) {
@@ -1738,6 +1746,7 @@ final class KeyboardHostRecorder: NSObject {
             fail(suite, "Could not create recording path (App Group missing?).")
             return
         }
+        deleteEarlierRecordings(keeping: url)
 
         let isIntentStart = source == KeyboardDictationBridge.sourceIntent
 
@@ -1874,9 +1883,7 @@ final class KeyboardHostRecorder: NSObject {
         let path = wavURL.path
         NSLog("[KeyboardHost] Stop requested; transcribing \(path)")
 
-        TranscriptionRouter.shared.transcribeWav(atPath: path, suite: suite) { transcript in
-            completion?(transcript)
-        }
+        transcribeWav(atPath: path, suite: suite, onComplete: completion)
     }
 
     private func resetPendingStartAfterStop(suite: UserDefaults) {
@@ -1909,5 +1916,78 @@ final class KeyboardHostRecorder: NSObject {
             userInfo: ["phase": KeyboardDictationBridge.phaseIdle]
         )
         NSLog("[KeyboardHost] Stop requested before recording; reset to idle")
+    }
+}
+
+// MARK: - Recordings
+
+/// The Host's recordings in the App Group's `KeyboardRecordings/`: one WAV per Dictation turn
+/// it records (`host-` in the app, `intent-` from the Action Button, `kbd-` from the keyboard's
+/// Warm and Cold paths). As on Android (`HostRecorder.deleteOldRecordings`), a recording stays
+/// only until the next Dictation turn starts, and the folder is excluded from iCloud Backup.
+/// The keyboard's In-keyboard recordings (`kbd-local-`) are never touched here: the keyboard
+/// records them in its own process, the Dictation AU reads them, and the keyboard deletes them.
+extension KeyboardHostRecorder {
+    private static let hostRecordingPrefixes = ["host-", "intent-", "kbd-"]
+    private static let inKeyboardRecordingPrefix = "kbd-local-"
+
+    /// `KeyboardRecordings/`, created and excluded from backup; nil without an App Group container.
+    static func recordingsDirectory() -> URL? {
+        guard let container = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: KeyboardDictationBridge.suiteName
+        ) else { return nil }
+        let directory = container.appendingPathComponent("KeyboardRecordings", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Set every time: a recreated folder loses it, and it covers every file inside.
+        ModelManager.excludeFromBackup(directory)
+        return directory
+    }
+
+    /// When a Dictation turn starts recording to `current`: every earlier Host recording goes,
+    /// except one still being recorded or transcribed. Main thread.
+    func deleteEarlierRecordings(keeping current: URL) {
+        var keep = recordingsBeingTranscribed
+        keep.insert(current.lastPathComponent)
+        if let activeRecordingURL { keep.insert(activeRecordingURL.lastPathComponent) }
+        for recording in Self.hostRecordings() where !keep.contains(recording.lastPathComponent) {
+            try? FileManager.default.removeItem(at: recording)
+        }
+    }
+
+    /// At launch, before any turn: what earlier processes left, except the newest recording
+    /// (the last turn's, kept until the next one as during a run) and the one a pending turn
+    /// is about to record to.
+    func deleteLeftoverRecordings() {
+        let recordings = Self.hostRecordings()
+        guard recordings.count > 1 else { return }
+        var keep: Set<String> = []
+        let newest = recordings.max { Self.modificationDate($0) < Self.modificationDate($1) }
+        if let newest { keep.insert(newest.lastPathComponent) }
+        if let pending = UserDefaults(suiteName: KeyboardDictationBridge.suiteName)?
+            .string(forKey: KeyboardDictationBridge.wavFileKey) {
+            keep.insert(pending)
+        }
+        var deleted = 0
+        for recording in recordings where !keep.contains(recording.lastPathComponent) {
+            if (try? FileManager.default.removeItem(at: recording)) != nil { deleted += 1 }
+        }
+        NSLog("[KeyboardHost] Deleted \(deleted) leftover recording(s) at launch")
+    }
+
+    private static func hostRecordings() -> [URL] {
+        guard let directory = recordingsDirectory(),
+              let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+        else { return [] }
+        return names
+            .filter { name in
+                name.hasSuffix(".wav")
+                    && !name.hasPrefix(inKeyboardRecordingPrefix)
+                    && hostRecordingPrefixes.contains { name.hasPrefix($0) }
+            }
+            .map { directory.appendingPathComponent($0) }
+    }
+
+    private static func modificationDate(_ url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
     }
 }

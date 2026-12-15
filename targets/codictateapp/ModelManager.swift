@@ -405,6 +405,37 @@ final class ModelManager {
     }
 }
 
+// MARK: - iCloud Backup
+
+/// Speech Models, the Punctuation Model and S1-mini can all be downloaded again, so they stay
+/// out of iCloud Backup, as Apple asks of large re-downloadable files ("Optimizing Your App's
+/// Data for iCloud Backup"). Each is marked file by file: they sit in the App Group's root
+/// beside `Library/Preferences`, whose settings should be backed up. A download marks its
+/// file as it lands (a move can drop the mark); `KeyboardHostRecorder.bootstrap()` marks what
+/// an older build installed.
+extension ModelManager {
+    static func excludeFromBackup(_ url: URL) {
+        var target = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        do {
+            try target.setResourceValues(values)
+        } catch {
+            NSLog("[ModelManager] Could not exclude \(url.lastPathComponent) from backup: \(error.localizedDescription)")
+        }
+    }
+
+    func excludeInstalledModelsFromBackup() {
+        guard let container = containerURL else { return }
+        var items = Variant.all.map { container.appendingPathComponent($0.filename) }
+        items.append(container.appendingPathComponent(FormattingConfiguration.filename))
+        if let punctuation = punctuationModelDirectory { items.append(punctuation) }
+        for item in items where FileManager.default.fileExists(atPath: item.path) {
+            Self.excludeFromBackup(item)
+        }
+    }
+}
+
 // MARK: - Background download coordinator
 
 /// Every Speech Model download runs on one background URLSession.
@@ -567,6 +598,8 @@ final class ModelDownloadCoordinator: NSObject, URLSessionDownloadDelegate {
                 try FileManager.default.removeItem(at: destination)
             }
             try FileManager.default.moveItem(at: location, to: destination)
+            // Every file this session downloads can be downloaded again.
+            ModelManager.excludeFromBackup(destination)
             onFileStored(url, destination)
             finish(url, .success(destination))
         } catch {
