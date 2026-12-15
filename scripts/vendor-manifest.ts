@@ -186,6 +186,12 @@ export const ONNXRUNTIME_VENDOR_VERSION_STAMP = `${ONNXRUNTIME_VENDOR_DIR}/.vers
 // vendor-scoped prerelease of this repo and scripts/fetch-crispasr-android.ts
 // extracts it into vendors/android/, where the Expo module's CMakeLists
 // (modules/codictate-dictation/android/src/main/cpp/) imports it.
+// Every Android engine library comes in two CPU variants, both in the zip and
+// both shipped (scripts/android-cpu-variants.sh): tuned,
+// `libcodictate_<engine>.so` (armv8.2-a+dotprod), and baseline,
+// `libcodictate_<engine>_v80.so` (armv8-a, for ARMv8.0 CPUs such as
+// Cortex-A53-only phones). The app loads one by the CPU's features
+// (EngineLibraries.kt).
 // The build applies our patch (third-party/crispasr/, pinned below): with
 // language auto, whisper_full reuses the language detection's encode of the
 // first window instead of encoding it twice.
@@ -207,13 +213,17 @@ export const ANDROID_VENDOR_DIR = "vendors/android";
 export const CRISPASR_ANDROID_PATCH_SHA256 =
   "46a61862c559f4b61950e2d0b4640a8f7fe4ea46ae0b5112b69ac6d17f236f1f";
 
-export const CRISPASR_ANDROID_RELEASE_TAG = `vendor-crispasr-android-${CRISPASR_VERSION}-r2`;
+export const CRISPASR_ANDROID_RELEASE_TAG = `vendor-crispasr-android-${CRISPASR_VERSION}-r3`;
 export const CRISPASR_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${CRISPASR_ANDROID_RELEASE_TAG}`;
 export const CRISPASR_ANDROID_ARCHIVE: VendorArchive = {
   asset: `crispasr-${CRISPASR_VERSION}-android-arm64-v8a.zip`,
-  sha256: "c85e0cf7754f42556a0525a44aeebc63d985cc355fbf18623f32413c68fdb227",
+  sha256: "28c9f43a078588b2e62dcda05529257f620ec7316c5b9d8372343a2a473e6f85",
 };
-export const CRISPASR_ANDROID_LIBRARY = "libcodictate_crispasr.so";
+/** The tuned and the baseline variant, both under `vendors/android/<abi>/`. */
+export const CRISPASR_ANDROID_LIBRARIES = [
+  "libcodictate_crispasr.so",
+  "libcodictate_crispasr_v80.so",
+] as const;
 /** The headers the JNI includes, under `vendors/android/include/crispasr/`. */
 export const CRISPASR_ANDROID_HEADERS = [
   "crispasr.h",
@@ -261,13 +271,17 @@ export const PARAKEET_ANDROID_MMAP_PATCH_SHA256 =
 export const PARAKEET_ANDROID_CAPI_PATCH_SHA256 =
   "6f9de45b31a85c56ed3543abb72db3d4fcc74ade7ec3beddfc6a01b324adef6f";
 
-export const PARAKEET_ANDROID_RELEASE_TAG = `vendor-parakeet.cpp-android-${PARAKEET_VERSION}-r1`;
+export const PARAKEET_ANDROID_RELEASE_TAG = `vendor-parakeet.cpp-android-${PARAKEET_VERSION}-r2`;
 export const PARAKEET_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${PARAKEET_ANDROID_RELEASE_TAG}`;
 export const PARAKEET_ANDROID_ARCHIVE: VendorArchive = {
   asset: `parakeet-${PARAKEET_VERSION}-android-arm64-v8a.zip`,
-  sha256: "916f9c07e4a506f59fa8bf0e668a6ed55c9ae64693c9b088be421e818b0c1381",
+  sha256: "aa09592f0082d8add256f9ff9a93f96fd0bfb986cf4149ca4565ec26d3f935ff",
 };
-export const PARAKEET_ANDROID_LIBRARY = "libcodictate_parakeet.so";
+/** The tuned and the baseline variant, both under `vendors/android/<abi>/`. */
+export const PARAKEET_ANDROID_LIBRARIES = [
+  "libcodictate_parakeet.so",
+  "libcodictate_parakeet_v80.so",
+] as const;
 /** The header the JNI includes, under `vendors/android/include/parakeet/`. */
 export const PARAKEET_ANDROID_HEADERS = ["parakeet_capi.h"] as const;
 export const PARAKEET_ANDROID_INCLUDE_DIR = `${ANDROID_VENDOR_DIR}/include/parakeet`;
@@ -296,13 +310,17 @@ export const PARAKEET_ANDROID_STAMP = `${PARAKEET_VERSION} ${PARAKEET_ANDROID_AR
 export const LLAMA_ANDROID_FA_PATCH_SHA256 =
   "a73a5bbe06b2a2abd8295da96b022bf6949ffc8687884cf34be562b1ea82c012";
 
-export const LLAMA_ANDROID_RELEASE_TAG = `vendor-llama.cpp-android-${LLAMA_VERSION}-r3`;
+export const LLAMA_ANDROID_RELEASE_TAG = `vendor-llama.cpp-android-${LLAMA_VERSION}-r4`;
 export const LLAMA_ANDROID_RELEASE_BASE = `https://github.com/EmilLykke/codictate-app/releases/download/${LLAMA_ANDROID_RELEASE_TAG}`;
 export const LLAMA_ANDROID_ARCHIVE: VendorArchive = {
   asset: `llama-${LLAMA_VERSION}-android-arm64-v8a.zip`,
-  sha256: "bb5fb5d8c1e7e0788fca90e5eb39cfeed7c7d99d331f67075bc3442701963d4b",
+  sha256: "9c357bb69e65c4acd1d5d775f63f6229667a72450eb85f22869598dcf1936189",
 };
-export const LLAMA_ANDROID_LIBRARY = "libcodictate_llama.so";
+/** The tuned and the baseline variant, both under `vendors/android/<abi>/`. */
+export const LLAMA_ANDROID_LIBRARIES = [
+  "libcodictate_llama.so",
+  "libcodictate_llama_v80.so",
+] as const;
 /** The headers the JNI includes, under `vendors/android/include/llama/`. */
 export const LLAMA_ANDROID_HEADERS = [
   "llama.h",

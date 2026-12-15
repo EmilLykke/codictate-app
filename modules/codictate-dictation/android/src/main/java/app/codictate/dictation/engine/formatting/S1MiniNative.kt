@@ -1,14 +1,16 @@
 package app.codictate.dictation.engine.formatting
 
+import app.codictate.dictation.engine.EngineLibrary
+
 /**
  * `libcodictate_llama_jni.so` (src/main/cpp/s1mini_jni.cpp over s1mini.cpp), linked only
- * against our llama.cpp build, `libcodictate_llama.so` (docs/adr/0006). Loading this object
- * loads both libraries; [S1MiniRunner] is its only caller.
+ * against our llama.cpp build, `libcodictate_llama.so` (docs/adr/0006), or their `_v80` baseline
+ * variants on an ARMv8.0 CPU ([EngineLibrary]). Loading this object loads both libraries;
+ * [S1MiniRunner] is its only caller.
  */
 internal object S1MiniNative {
     init {
-        System.loadLibrary("codictate_llama")
-        System.loadLibrary("codictate_llama_jni")
+        EngineLibrary.LLAMA.load()
     }
 
     /**

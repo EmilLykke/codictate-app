@@ -22,11 +22,13 @@
 #     prompt (src/main/cpp/s1mini.cpp, ReusableTokens).
 #
 # What it produces (inside the zip):
-#   arm64-v8a/libcodictate_llama.so   stripped, the one the app ships
-#   include/llama/*.h                 llama.h and the ggml headers it includes
+#   arm64-v8a/libcodictate_llama.so       stripped, tuned (armv8.2-a+dotprod)
+#   arm64-v8a/libcodictate_llama_v80.so   stripped, baseline (armv8-a), for ARMv8.0 CPUs
+#   include/llama/*.h                     llama.h and the ggml headers it includes
 #   LICENSE-llama.cpp.txt
-# and, beside the zip, the unstripped .so (gzipped) for symbolicating native
-# crashes; it is uploaded to the same release, never fetched.
+# The app ships both and loads one by the CPU's features (docs/adr/0006).
+# Beside the zip, each unstripped .so (gzipped) for symbolicating native
+# crashes; they are uploaded to the same release, never fetched.
 #
 # The .so is self-contained: llama.cpp, ggml and libc++ are linked in
 # statically and only the llama_* calls the JNI bridge makes (EXPORTS below,
@@ -57,10 +59,8 @@ LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 NDK_VERSION="27.1.12297006"
 ANDROID_PLATFORM="android-24"
 ABI="arm64-v8a"
-# ADR-0006: dotprod, no OpenMP, CPU only. Cortex-A53 phones need a plain
-# armv8-a variant before a public release.
-CPU_ARCH="armv8.2-a+dotprod"
-LIB_NAME="codictate_llama"
+# ADR-0006: no OpenMP, CPU only, two CPU variants (scripts/android-cpu-variants.sh).
+ENGINE_LIB="codictate_llama"
 
 # Every symbol the library exports: the calls src/main/cpp/s1mini.cpp makes
 # (the same as targets/codictateapp/S1MiniBridge.mm, minus Metal, plus
@@ -102,12 +102,12 @@ mkdir -p "$WORK_DIR" "${1:-$WORK_DIR/out}"
 WORK_DIR="$(cd "$WORK_DIR" && pwd)"
 OUT_DIR="$(cd "${1:-$WORK_DIR/out}" && pwd)"
 SRC_DIR="$WORK_DIR/llama.cpp-$LLAMA_TAG"
-BUILD_DIR="$WORK_DIR/build-$ABI"
-INJECT_DIR="$WORK_DIR/inject"
 JOBS="$(sysctl -n hw.ncpu 2> /dev/null || nproc)"
 
 log() { printf '[build-llama-android] %s\n' "$*"; }
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }
+# shellcheck source=android-cpu-variants.sh
+source "$(dirname "$0")/android-cpu-variants.sh"
 
 [[ -f "$TOOLCHAIN" ]] || fail "NDK $NDK_VERSION not found at $NDK_DIR (install it with the SDK Manager or set ANDROID_NDK_HOME)"
 grep -q "Pkg.Revision = $NDK_VERSION" "$NDK_DIR/source.properties" \
@@ -161,123 +161,6 @@ fi
 SOURCE_DATE_EPOCH="$(git -C "$SRC_DIR" log -1 --format=%ct)"
 export SOURCE_DATE_EPOCH
 
-# -- link step injected into llama.cpp's CMake --------------------------------
-#
-# llama.cpp's CMake makes static archives (BUILD_SHARED_LIBS=OFF). A deferred
-# call, injected through CMAKE_PROJECT_llama.cpp_INCLUDE so no upstream file is
-# patched, adds one shared library that links them with an export list once
-# every target exists. CMake resolves the archives' transitive link order.
-
-mkdir -p "$INJECT_DIR"
-
-{
-  echo "/* The llama_* calls the JNI bridge makes. Everything else, llama.cpp's"
-  echo "   internals, ggml and libc++, stays local to this library. */"
-  echo "{"
-  echo "  global:"
-  for sym in "${EXPORTS[@]}"; do echo "    $sym;"; done
-  echo "  local:"
-  echo "    *;"
-  echo "};"
-} > "$INJECT_DIR/exports.map"
-
-# A deferred call's arguments expand when it runs, so the path is literal.
-cat > "$INJECT_DIR/project-include.cmake" << EOF
-cmake_language(DEFER DIRECTORY "\${CMAKE_SOURCE_DIR}"
-  CALL include "$INJECT_DIR/link.cmake")
-EOF
-
-cat > "$INJECT_DIR/link.cmake" << EOF
-# Everything compiles with hidden visibility (CMAKE_*_VISIBILITY_PRESET), so
-# ggml cannot be exported even by mistake. The llama target, which defines the
-# C API, keeps default visibility (a static build leaves LLAMA_API empty); the
-# version script then narrows its exports to the list above.
-set_target_properties(llama PROPERTIES
-  C_VISIBILITY_PRESET default
-  CXX_VISIBILITY_PRESET default)
-
-# llama's objects go in as plain objects, every other library as an archive.
-# --exclude-libs,ALL makes everything that comes from an archive (ggml, libc++,
-# libunwind) local, so only symbols defined in these objects can be exported,
-# and of those the version script exports only the list. --gc-sections then
-# drops whatever those exports do not reach.
-add_library($LIB_NAME SHARED \$<TARGET_OBJECTS:llama>)
-# For the transitive link dependencies; the archive's own members are never
-# pulled in for what the objects above already define.
-target_link_libraries($LIB_NAME PRIVATE llama)
-target_link_options($LIB_NAME PRIVATE
-  -Wl,--exclude-libs,ALL
-  "-Wl,--version-script=$INJECT_DIR/exports.map"
-  -Wl,--gc-sections
-  -Wl,--no-undefined
-  -Wl,-z,max-page-size=16384
-  -Wl,-z,common-page-size=16384
-  -Wl,--build-id=sha1)
-set_target_properties($LIB_NAME PROPERTIES LIBRARY_OUTPUT_DIRECTORY "$BUILD_DIR")
-EOF
-
-# -- configure + build --------------------------------------------------------
-
-PREFIX_MAP="-ffile-prefix-map=$SRC_DIR=llama.cpp -ffile-prefix-map=$WORK_DIR=. -ffile-prefix-map=$NDK_DIR=ndk"
-COMMON_FLAGS="-ffunction-sections -fdata-sections $PREFIX_MAP"
-
-log "configuring ($ABI, $ANDROID_PLATFORM, $CPU_ARCH)"
-# CMAKE_POLICY_VERSION_MINIMUM lets CMake 4 configure older
-# cmake_minimum_required calls. GGML_OPENMP=OFF covers ggml; find_package(OpenMP)
-# is switched off outright so nothing else picks up the NDK's libomp. The build
-# number and commit are passed in so the configure step reads nothing from git.
-cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G "Unix Makefiles" \
-  -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
-  -DANDROID_ABI="$ABI" \
-  -DANDROID_PLATFORM="$ANDROID_PLATFORM" \
-  -DANDROID_STL=c++_static \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-  -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
-  -DCMAKE_C_VISIBILITY_PRESET=hidden \
-  -DCMAKE_CXX_VISIBILITY_PRESET=hidden \
-  -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON \
-  -DCMAKE_C_FLAGS="$COMMON_FLAGS" \
-  -DCMAKE_CXX_FLAGS="$COMMON_FLAGS" \
-  "-DCMAKE_PROJECT_llama.cpp_INCLUDE=$INJECT_DIR/project-include.cmake" \
-  -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON \
-  -DBUILD_SHARED_LIBS=OFF \
-  -DLLAMA_BUILD_NUMBER="${LLAMA_TAG#b}" \
-  -DLLAMA_BUILD_COMMIT="${LLAMA_COMMIT:0:7}" \
-  -DLLAMA_BUILD_COMMON=OFF \
-  -DLLAMA_BUILD_TESTS=OFF \
-  -DLLAMA_BUILD_TOOLS=OFF \
-  -DLLAMA_BUILD_EXAMPLES=OFF \
-  -DLLAMA_BUILD_SERVER=OFF \
-  -DLLAMA_BUILD_APP=OFF \
-  -DLLAMA_BUILD_UI=OFF \
-  -DLLAMA_OPENSSL=OFF \
-  -DGGML_NATIVE=OFF \
-  -DGGML_CPU_ARM_ARCH="$CPU_ARCH" \
-  -DGGML_OPENMP=OFF \
-  -DGGML_CCACHE=OFF \
-  -DGGML_METAL=OFF \
-  -DGGML_VULKAN=OFF \
-  -DGGML_OPENCL=OFF \
-  -DGGML_BACKEND_DL=OFF \
-  -DGGML_BUILD_TESTS=OFF \
-  -DGGML_BUILD_EXAMPLES=OFF \
-  > "$BUILD_DIR.configure.log" 2>&1 \
-  || { tail -40 "$BUILD_DIR.configure.log" >&2; fail "configure failed, see $BUILD_DIR.configure.log"; }
-
-log "building (log: $BUILD_DIR.build.log)"
-cmake --build "$BUILD_DIR" --target "$LIB_NAME" -j "$JOBS" > "$BUILD_DIR.build.log" 2>&1 \
-  || { tail -40 "$BUILD_DIR.build.log" >&2; fail "build failed, see $BUILD_DIR.build.log"; }
-
-UNSTRIPPED="$BUILD_DIR/lib$LIB_NAME.so"
-[[ -f "$UNSTRIPPED" ]] || fail "linker produced no $UNSTRIPPED"
-
-STAGE="$WORK_DIR/stage"
-rm -rf "$STAGE"
-mkdir -p "$STAGE/$ABI" "$STAGE/include/llama"
-STRIPPED="$STAGE/$ABI/lib$LIB_NAME.so"
-"$LLVM_BIN/llvm-strip" --strip-unneeded -o "$STRIPPED" "$UNSTRIPPED"
-
 # -- checks -------------------------------------------------------------------
 
 check_library() {
@@ -308,8 +191,143 @@ check_library() {
   log "$(basename "$so"): ${#EXPORTS[@]} exports (llama_*), needs $(echo $needed | tr ' ' ','), LOAD align 0x4000"
 }
 
-check_library "$UNSTRIPPED"
-check_library "$STRIPPED"
+STAGE="$WORK_DIR/stage"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/$ABI" "$STAGE/include/llama"
+
+# -- link step injected into llama.cpp's CMake --------------------------------
+#
+# llama.cpp's CMake makes static archives (BUILD_SHARED_LIBS=OFF). A deferred
+# call, injected through CMAKE_PROJECT_llama.cpp_INCLUDE so no upstream file is
+# patched, adds one shared library that links them with an export list once
+# every target exists. CMake resolves the archives' transitive link order.
+
+build_variant() {
+  local variant="$1"
+  # Globals, so the generated CMake below reads the same for both variants.
+  CPU_ARCH="$(android_cpu_arch "$variant")"
+  LIB_NAME="$(android_variant_lib "$ENGINE_LIB" "$variant")"
+  BUILD_DIR="$WORK_DIR/build-$ABI$(android_variant_dir_suffix "$variant")"
+  INJECT_DIR="$WORK_DIR/inject$(android_variant_dir_suffix "$variant")"
+  log "== $variant variant: lib$LIB_NAME.so, -march=$CPU_ARCH"
+
+  mkdir -p "$INJECT_DIR"
+
+  {
+    echo "/* The llama_* calls the JNI bridge makes. Everything else, llama.cpp's"
+    echo "   internals, ggml and libc++, stays local to this library. */"
+    echo "{"
+    echo "  global:"
+    for sym in "${EXPORTS[@]}"; do echo "    $sym;"; done
+    echo "  local:"
+    echo "    *;"
+    echo "};"
+  } > "$INJECT_DIR/exports.map"
+
+  # A deferred call's arguments expand when it runs, so the path is literal.
+  cat > "$INJECT_DIR/project-include.cmake" << EOF
+cmake_language(DEFER DIRECTORY "\${CMAKE_SOURCE_DIR}"
+  CALL include "$INJECT_DIR/link.cmake")
+EOF
+
+  cat > "$INJECT_DIR/link.cmake" << EOF
+# Everything compiles with hidden visibility (CMAKE_*_VISIBILITY_PRESET), so
+# ggml cannot be exported even by mistake. The llama target, which defines the
+# C API, keeps default visibility (a static build leaves LLAMA_API empty); the
+# version script then narrows its exports to the list above.
+set_target_properties(llama PROPERTIES
+  C_VISIBILITY_PRESET default
+  CXX_VISIBILITY_PRESET default)
+
+# llama's objects go in as plain objects, every other library as an archive.
+# --exclude-libs,ALL makes everything that comes from an archive (ggml, libc++,
+# libunwind) local, so only symbols defined in these objects can be exported,
+# and of those the version script exports only the list. --gc-sections then
+# drops whatever those exports do not reach.
+add_library($LIB_NAME SHARED \$<TARGET_OBJECTS:llama>)
+# For the transitive link dependencies; the archive's own members are never
+# pulled in for what the objects above already define.
+target_link_libraries($LIB_NAME PRIVATE llama)
+target_link_options($LIB_NAME PRIVATE
+  -Wl,--exclude-libs,ALL
+  "-Wl,--version-script=$INJECT_DIR/exports.map"
+  -Wl,--gc-sections
+  -Wl,--no-undefined
+  -Wl,-z,max-page-size=16384
+  -Wl,-z,common-page-size=16384
+  -Wl,--build-id=sha1)
+set_target_properties($LIB_NAME PROPERTIES LIBRARY_OUTPUT_DIRECTORY "$BUILD_DIR")
+EOF
+
+  # configure + build
+
+  PREFIX_MAP="-ffile-prefix-map=$SRC_DIR=llama.cpp -ffile-prefix-map=$WORK_DIR=. -ffile-prefix-map=$NDK_DIR=ndk"
+  COMMON_FLAGS="-ffunction-sections -fdata-sections $PREFIX_MAP"
+
+  log "configuring ($ABI, $ANDROID_PLATFORM, $CPU_ARCH)"
+  # CMAKE_POLICY_VERSION_MINIMUM lets CMake 4 configure older
+  # cmake_minimum_required calls. GGML_OPENMP=OFF covers ggml; find_package(OpenMP)
+  # is switched off outright so nothing else picks up the NDK's libomp. The build
+  # number and commit are passed in so the configure step reads nothing from git.
+  cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G "Unix Makefiles" \
+    -DCMAKE_TOOLCHAIN_FILE="$TOOLCHAIN" \
+    -DANDROID_ABI="$ABI" \
+    -DANDROID_PLATFORM="$ANDROID_PLATFORM" \
+    -DANDROID_STL=c++_static \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_C_VISIBILITY_PRESET=hidden \
+    -DCMAKE_CXX_VISIBILITY_PRESET=hidden \
+    -DCMAKE_VISIBILITY_INLINES_HIDDEN=ON \
+    -DCMAKE_C_FLAGS="$COMMON_FLAGS" \
+    -DCMAKE_CXX_FLAGS="$COMMON_FLAGS" \
+    "-DCMAKE_PROJECT_llama.cpp_INCLUDE=$INJECT_DIR/project-include.cmake" \
+    -DCMAKE_DISABLE_FIND_PACKAGE_OpenMP=ON \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DLLAMA_BUILD_NUMBER="${LLAMA_TAG#b}" \
+    -DLLAMA_BUILD_COMMIT="${LLAMA_COMMIT:0:7}" \
+    -DLLAMA_BUILD_COMMON=OFF \
+    -DLLAMA_BUILD_TESTS=OFF \
+    -DLLAMA_BUILD_TOOLS=OFF \
+    -DLLAMA_BUILD_EXAMPLES=OFF \
+    -DLLAMA_BUILD_SERVER=OFF \
+    -DLLAMA_BUILD_APP=OFF \
+    -DLLAMA_BUILD_UI=OFF \
+    -DLLAMA_OPENSSL=OFF \
+    -DGGML_NATIVE=OFF \
+    -DGGML_CPU_ARM_ARCH="$CPU_ARCH" \
+    -DGGML_OPENMP=OFF \
+    -DGGML_CCACHE=OFF \
+    -DGGML_METAL=OFF \
+    -DGGML_VULKAN=OFF \
+    -DGGML_OPENCL=OFF \
+    -DGGML_BACKEND_DL=OFF \
+    -DGGML_BUILD_TESTS=OFF \
+    -DGGML_BUILD_EXAMPLES=OFF \
+    > "$BUILD_DIR.configure.log" 2>&1 \
+    || { tail -40 "$BUILD_DIR.configure.log" >&2; fail "configure failed, see $BUILD_DIR.configure.log"; }
+
+  log "building (log: $BUILD_DIR.build.log)"
+  cmake --build "$BUILD_DIR" --target "$LIB_NAME" -j "$JOBS" > "$BUILD_DIR.build.log" 2>&1 \
+    || { tail -40 "$BUILD_DIR.build.log" >&2; fail "build failed, see $BUILD_DIR.build.log"; }
+
+  UNSTRIPPED="$BUILD_DIR/lib$LIB_NAME.so"
+  [[ -f "$UNSTRIPPED" ]] || fail "linker produced no $UNSTRIPPED"
+
+  STRIPPED="$STAGE/$ABI/lib$LIB_NAME.so"
+  "$LLVM_BIN/llvm-strip" --strip-unneeded -o "$STRIPPED" "$UNSTRIPPED"
+
+  check_library "$UNSTRIPPED"
+  check_library "$STRIPPED"
+  check_cpu_instructions "$STRIPPED" "$variant" "$LLVM_BIN" "build-llama-android"
+
+  gzip -n -9 -c "$UNSTRIPPED" > "$OUT_DIR/lib$LIB_NAME-$LLAMA_TAG-$ABI-unstripped.so.gz"
+}
+
+for variant in "${ANDROID_CPU_VARIANTS[@]}"; do
+  build_variant "$variant"
+done
 
 # -- package ------------------------------------------------------------------
 
@@ -323,15 +341,13 @@ cp "$SRC_DIR/LICENSE" "$STAGE/LICENSE-llama.cpp.txt"
 
 ASSET="llama-$LLAMA_TAG-android-$ABI.zip"
 ZIP="$OUT_DIR/$ASSET"
-UNSTRIPPED_OUT="$OUT_DIR/lib$LIB_NAME-$LLAMA_TAG-$ABI-unstripped.so.gz"
 rm -f "$ZIP"
 # Fixed mtimes and sorted entries: the same inputs give the same zip.
 find "$STAGE" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} + 2> /dev/null \
   || find "$STAGE" -exec touch -h -t "$(date -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)" {} +
 (cd "$STAGE" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | zip -q -X -D "$ZIP" -@)
-gzip -n -9 -c "$UNSTRIPPED" > "$UNSTRIPPED_OUT"
 
 log "wrote $ZIP"
 log "sha256 $(shasum -a 256 "$ZIP" | awk '{print $1}')"
-log "size   $(du -h "$ZIP" | awk '{print $1}') (stripped .so $(du -h "$STRIPPED" | awk '{print $1}'))"
-log "unstripped $UNSTRIPPED_OUT"
+log "size   $(du -h "$ZIP" | awk '{print $1}') (stripped: $(cd "$STAGE/$ABI" && du -h ./*.so | awk '{printf "%s %s ", $2, $1}'))"
+log "unstripped $(ls "$OUT_DIR"/*-unstripped.so.gz | tr '\n' ' ')"

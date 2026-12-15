@@ -1,8 +1,9 @@
 /// <reference types="node" />
 
 /**
- * Fetch the pinned Android crispasr (`libcodictate_crispasr.so` per ABI, plus the
- * headers the JNI includes) into `vendors/android/`.
+ * Fetch the pinned Android crispasr (`libcodictate_crispasr.so` and its baseline
+ * `_v80` variant per ABI, plus the headers the JNI includes) into
+ * `vendors/android/`.
  *
  * The zip is our own NDK build of crispasr (scripts/build-crispasr-android.sh,
  * docs/adr/0006), published on a vendor-scoped prerelease of this repo and
@@ -23,7 +24,7 @@ import {
   CRISPASR_ANDROID_ARCHIVE,
   CRISPASR_ANDROID_HEADERS,
   CRISPASR_ANDROID_INCLUDE_DIR,
-  CRISPASR_ANDROID_LIBRARY,
+  CRISPASR_ANDROID_LIBRARIES,
   CRISPASR_ANDROID_RELEASE_BASE,
   CRISPASR_ANDROID_STAMP,
   CRISPASR_ANDROID_VENDOR_VERSION_STAMP,
@@ -39,8 +40,8 @@ const includeDir = path.join(root, CRISPASR_ANDROID_INCLUDE_DIR);
 const stamp = path.join(root, CRISPASR_ANDROID_VENDOR_VERSION_STAMP);
 
 /** Archive paths of everything this script installs, relative to the zip root. */
-const libraries = ANDROID_ABIS.map(
-  (abi) => `${abi}/${CRISPASR_ANDROID_LIBRARY}`,
+const libraries = ANDROID_ABIS.flatMap((abi) =>
+  CRISPASR_ANDROID_LIBRARIES.map((library) => `${abi}/${library}`),
 );
 const headers = CRISPASR_ANDROID_HEADERS.map(
   (header) => `include/crispasr/${header}`,

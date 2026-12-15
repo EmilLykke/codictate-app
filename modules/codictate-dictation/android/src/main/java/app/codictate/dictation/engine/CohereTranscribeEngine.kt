@@ -114,14 +114,13 @@ class CohereTranscribeEngine(private val modelPath: String) : TranscriptionEngin
 /**
  * The JNI surface of crispasr's cohere_v2 backend (`src/main/cpp/cohere_v2_jni.cpp`, built into
  * `libcodictate_crispasr_jni.so` beside the whisper bridge in [CrispAsrNative]). Loads the same
- * two libraries on first use; a second `loadLibrary` of a loaded library is a no-op.
+ * two libraries on first use ([EngineLibrary.CRISPASR], loaded once per process).
  *
  * Every call blocks and must run off the main thread; a handle is used by one call at a time.
  */
 internal object CohereV2Native {
     init {
-        System.loadLibrary("codictate_crispasr")
-        System.loadLibrary("codictate_crispasr_jni")
+        EngineLibrary.CRISPASR.load()
     }
 
     /** Loads a Cohere Transcribe 2 GGUF on the CPU. Returns a handle, or 0 when it cannot load. */

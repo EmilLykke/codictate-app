@@ -1,8 +1,9 @@
 /// <reference types="node" />
 
 /**
- * Fetch the pinned Android parakeet.cpp (`libcodictate_parakeet.so` per ABI, plus
- * the patched `parakeet_capi.h` the JNI includes) into `vendors/android/`.
+ * Fetch the pinned Android parakeet.cpp (`libcodictate_parakeet.so` and its
+ * baseline `_v80` variant per ABI, plus the patched `parakeet_capi.h` the JNI
+ * includes) into `vendors/android/`.
  *
  * The zip is our own NDK build of parakeet.cpp with our patches
  * (scripts/build-parakeet-android.sh, docs/adr/0006), published on a vendor-scoped prerelease of this repo and
@@ -23,7 +24,7 @@ import {
   PARAKEET_ANDROID_ARCHIVE,
   PARAKEET_ANDROID_HEADERS,
   PARAKEET_ANDROID_INCLUDE_DIR,
-  PARAKEET_ANDROID_LIBRARY,
+  PARAKEET_ANDROID_LIBRARIES,
   PARAKEET_ANDROID_RELEASE_BASE,
   PARAKEET_ANDROID_STAMP,
   PARAKEET_ANDROID_VENDOR_VERSION_STAMP,
@@ -39,8 +40,8 @@ const includeDir = path.join(root, PARAKEET_ANDROID_INCLUDE_DIR);
 const stamp = path.join(root, PARAKEET_ANDROID_VENDOR_VERSION_STAMP);
 
 /** Archive paths of everything this script installs, relative to the zip root. */
-const libraries = ANDROID_ABIS.map(
-  (abi) => `${abi}/${PARAKEET_ANDROID_LIBRARY}`,
+const libraries = ANDROID_ABIS.flatMap((abi) =>
+  PARAKEET_ANDROID_LIBRARIES.map((library) => `${abi}/${library}`),
 );
 const headers = PARAKEET_ANDROID_HEADERS.map(
   (header) => `include/parakeet/${header}`,

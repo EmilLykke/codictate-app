@@ -1,9 +1,9 @@
 /// <reference types="node" />
 
 /**
- * Fetch the pinned Android llama.cpp (`libcodictate_llama.so` per ABI, plus
- * `llama.h` and the ggml headers it includes) into `vendors/android/`. It runs
- * S1-mini, the optional English Formatting Model.
+ * Fetch the pinned Android llama.cpp (`libcodictate_llama.so` and its baseline
+ * `_v80` variant per ABI, plus `llama.h` and the ggml headers it includes) into
+ * `vendors/android/`. It runs S1-mini, the optional English Formatting Model.
  *
  * The zip is our own NDK build of llama.cpp at iOS's tag with one ggml patch of
  * ours (scripts/build-llama-android.sh, third-party/llama.cpp/, docs/adr/0006), published on a vendor-scoped prerelease of this repo and
@@ -24,7 +24,7 @@ import {
   LLAMA_ANDROID_ARCHIVE,
   LLAMA_ANDROID_HEADERS,
   LLAMA_ANDROID_INCLUDE_DIR,
-  LLAMA_ANDROID_LIBRARY,
+  LLAMA_ANDROID_LIBRARIES,
   LLAMA_ANDROID_RELEASE_BASE,
   LLAMA_ANDROID_STAMP,
   LLAMA_ANDROID_VENDOR_VERSION_STAMP,
@@ -40,7 +40,9 @@ const includeDir = path.join(root, LLAMA_ANDROID_INCLUDE_DIR);
 const stamp = path.join(root, LLAMA_ANDROID_VENDOR_VERSION_STAMP);
 
 /** Archive paths of everything this script installs, relative to the zip root. */
-const libraries = ANDROID_ABIS.map((abi) => `${abi}/${LLAMA_ANDROID_LIBRARY}`);
+const libraries = ANDROID_ABIS.flatMap((abi) =>
+  LLAMA_ANDROID_LIBRARIES.map((library) => `${abi}/${library}`),
+);
 const headers = LLAMA_ANDROID_HEADERS.map(
   (header) => `include/llama/${header}`,
 );

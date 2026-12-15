@@ -89,8 +89,10 @@ android {
       jniLibs.srcDirs += new File(onnxRuntimeDir, "jni")
     }
   }
-  // Compiles only the thin JNI wrapper (src/main/cpp/). It links the IMPORTED
-  // libcodictate_crispasr.so, and AGP packages both into the APK.
+  // Compiles only the thin JNI wrappers (src/main/cpp/), one per engine and CPU
+  // variant. Each links its IMPORTED engine library (libcodictate_<engine>.so or
+  // its baseline libcodictate_<engine>_v80.so), and AGP packages them all into
+  // the APK (docs/adr/0006).
   externalNativeBuild {
     cmake {
       path "src/main/cpp/CMakeLists.txt"

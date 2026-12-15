@@ -224,15 +224,15 @@ class ParakeetCppEngine(
 /**
  * The JNI surface of parakeet.cpp's C API (`src/main/cpp/parakeet_jni.cpp`, built into
  * `libcodictate_parakeet_jni.so`, which links only `libcodictate_parakeet.so`: our NDK build of
- * parakeet.cpp with ggml linked in privately, docs/adr/0006). The libraries load the first time
- * anything here is touched, never at app start.
+ * parakeet.cpp with ggml linked in privately, docs/adr/0006; their `_v80` baseline variants on an
+ * ARMv8.0 CPU, [EngineLibrary]). The libraries load the first time anything here is touched,
+ * never at app start.
  *
  * Every call blocks and must run off the main thread; a handle is used by one call at a time.
  */
 internal object ParakeetNative {
     init {
-        System.loadLibrary("codictate_parakeet")
-        System.loadLibrary("codictate_parakeet_jni")
+        EngineLibrary.PARAKEET.load()
     }
 
     /**

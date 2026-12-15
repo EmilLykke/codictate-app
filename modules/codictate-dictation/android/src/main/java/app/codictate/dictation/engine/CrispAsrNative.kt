@@ -19,7 +19,8 @@ internal fun decodeStrictUtf8(bytes: ByteArray, logPrefix: String): String = try
  * The JNI surface of crispasr's whisper backend. crispasr is the ASR Harness behind Whisper,
  * hviske ([CohereNative]) and Cohere Transcribe 2 Nano ([CohereV2Native]). `libcodictate_crispasr.so` is our NDK build of crispasr with
  * ggml linked in privately (docs/adr/0006); `libcodictate_crispasr_jni.so` is the thin
- * wrapper in `src/main/cpp/`.
+ * wrapper in `src/main/cpp/`. On an ARMv8.0 CPU both are their `_v80` baseline variants
+ * ([EngineLibrary]).
  *
  * The libraries load the first time anything here is touched, never at app start, so a
  * launch that never transcribes with crispasr never maps them.
@@ -30,8 +31,7 @@ internal fun decodeStrictUtf8(bytes: ByteArray, logPrefix: String): String = try
  */
 internal object CrispAsrNative {
     init {
-        System.loadLibrary("codictate_crispasr")
-        System.loadLibrary("codictate_crispasr_jni")
+        EngineLibrary.CRISPASR.load()
     }
 
     /** Loads a whisper GGML model on the CPU. Returns a handle, or 0 when it cannot load. */
