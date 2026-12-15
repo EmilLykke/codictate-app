@@ -70,7 +70,7 @@ class TranscriptionRouter internal constructor(
    * S1-mini loads beside it, on its own thread, when it is on and the turn can be English.
    */
   fun warmUpForRecording(model: SpeechModel) {
-    formatting.prewarmForRecording(model)
+    formatting.prewarm(model)
     if (model.engine !in WARMED_ENGINES || !EngineFactory.supports(model)) return
     if (model.engine == SpeechEngine.EKKO) {
       // Its own worker, not the engine mutex: it loads beside the engine, as on iOS.

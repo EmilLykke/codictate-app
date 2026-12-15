@@ -39,8 +39,8 @@ interface FormattingListener {
  *   English, any fault, or no result within its time budget: the transcript is delivered as
  *   the Speech Model (and Punctuation Restoration) wrote it.
  * - A successful cleanup that removes everything (a filler-only transcript) delivers no text.
- * - S1-mini loads while the user speaks ([prewarmForRecording]) and stays loaded until it is
- *   turned off, deleted, or memory runs short.
+ * - S1-mini loads when it is turned on and while the user speaks ([prewarm]), and stays loaded
+ *   until it is turned off, deleted, or memory runs short.
  * - The GGUF downloads from the upstream repository at a pinned commit and installs only if
  *   its size and sha256 match, through the Host's one downloader ([ModelManager]).
  */
@@ -175,14 +175,15 @@ class FormattingManager internal constructor(
     get() = settings.formattingModel == S1Mini.MODEL_S1_MINI
 
   /**
-   * Gets S1-mini ready while the user speaks, when it is selected and installed and the turn
+   * Gets S1-mini ready for a turn with [model], when it is selected and installed and the turn
    * can be English (`en`, or Auto-detect, after the Speech Model's Language Lock): pages in the
    * part of its file the page cache lost, loads it, and reads the prompt prefix of a turn with
-   * the current style and context, so the turn reads only its transcript. Every recording, not
-   * only the first: each part is cheap when it is done. The Speech Model's transcription holds
-   * it back ([S1MiniRunner.holdingPrewarm]); a turn that comes first waits for it. Fire-and-forget.
+   * the current style and context, so the turn reads only its transcript. Runs when S1-mini is
+   * turned on and on every recording (each part is cheap when it is done). A Speech Model's
+   * transcription holds back the prefix ([S1MiniRunner.holdingPrewarm]); a turn that comes first
+   * waits for it. Fire-and-forget.
    */
-  fun prewarmForRecording(model: SpeechModel) {
+  fun prewarm(model: SpeechModel) {
     if (!isSelected || !modelIsReady) return
     val languageId = model.resolvedLanguageId(settings.transcriptionLanguageId)
     if (languageId != "en" && languageId != SpeechModel.AUTOMATIC_LANGUAGE_ID) return
@@ -194,9 +195,13 @@ class FormattingManager internal constructor(
     }
   }
 
-  /** A formatting setting changed: S1-mini is freed when it is off, as on iOS. */
+  /**
+   * A formatting setting changed: S1-mini is freed when it is off, as on iOS, and loaded when it
+   * is on, so the first turn after turning it on does not wait for the load (about 4 to 9 s on
+   * the moto g06 power).
+   */
   fun onSettingsChanged() {
-    if (!isSelected) runner.release()
+    if (isSelected) prewarm(settings.preferredModel) else runner.release()
   }
 
   fun releaseUnderMemoryPressure() {
