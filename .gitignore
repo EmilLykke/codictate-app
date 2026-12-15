@@ -12,6 +12,8 @@ expo-env.d.ts
 example/
 
 *.ipa
+*.aab
+*.apk
 
 # Native
 .kotlin/

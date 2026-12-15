@@ -35,6 +35,18 @@ const config: ExpoConfig = {
   android: {
     package: "app.codictate",
     permissions: ["android.permission.RECORD_AUDIO"],
+    // The rest of the release manifest's permissions come from the module's
+    // AndroidManifest.xml and the libraries it merges. These are what Expo's
+    // template and expo-audio add without the app using them: no overlay
+    // window, no shared storage (models live in app storage), and
+    // MODIFY_AUDIO_SETTINGS only serves expo-audio's playback and recorder
+    // APIs, which the app does not call (it uses only the permission request).
+    blockedPermissions: [
+      "android.permission.SYSTEM_ALERT_WINDOW",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      "android.permission.MODIFY_AUDIO_SETTINGS",
+    ],
     adaptiveIcon: {
       backgroundColor: "#000000",
       foregroundImage: "./assets/images/icon.png",
@@ -95,6 +107,12 @@ const config: ExpoConfig = {
         ios: {
           deploymentTarget: "17.0",
         },
+        android: {
+          // ADR-0006: the engines are built for arm64-v8a only, so the app ships
+          // only that ABI. Other ABIs would carry React Native's libraries but no
+          // engine, and Play would offer the app to phones it cannot run on.
+          buildArchs: ["arm64-v8a"],
+        },
       },
     ],
     [
@@ -118,6 +136,11 @@ const config: ExpoConfig = {
       {
         microphonePermission:
           "Codictate uses the microphone to record your voice for on-device transcription.",
+        // The app plays no audio. On Android this keeps expo-audio's
+        // mediaPlayback foreground service and FOREGROUND_SERVICE_MEDIA_PLAYBACK
+        // out of the manifest (Play asks for a declaration per foreground service
+        // type). iOS keeps its audio background mode from ios.infoPlist above.
+        enableBackgroundPlayback: false,
       },
     ],
     "expo-font",

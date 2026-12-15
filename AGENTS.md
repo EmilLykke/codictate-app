@@ -171,6 +171,8 @@ cd android && ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8
 adb install -r app/build/outputs/apk/release/app-release.apk   # JS bundled, no Metro needed
 ```
 
+Google Play builds (EAS local build, AAB, `eas submit` as a draft) are `bun run eas:release-android`; the steps, signing and tracks are in `docs/android-release.md`.
+
 ## Linting / type checking
 
 ```bash

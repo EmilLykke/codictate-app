@@ -9,16 +9,26 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
     }
   },
   "submit": {
     "production": {
       "ios": {
         "appleId": "emillykkeg@gmail.com"
+      },
+      "android": {
+        "track": "Codictate closed testing",
+        "releaseStatus": "draft"
       }
     }
   }
