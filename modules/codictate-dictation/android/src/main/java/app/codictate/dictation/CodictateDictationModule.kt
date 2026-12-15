@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import app.codictate.dictation.host.CodictateHost
+import app.codictate.dictation.host.DictationPhase
+import app.codictate.dictation.host.LongRecordingCaution
 import app.codictate.dictation.host.DictationReadinessState
 import app.codictate.dictation.host.DictationSource
 import app.codictate.dictation.host.FormattingListener
@@ -108,6 +110,8 @@ class CodictateDictationModule : Module() {
         "transcript" to snapshot.transcript,
         "error" to snapshot.error,
         "source" to snapshot.source,
+        // Android only: "Long recording: about N s" while a long turn transcribes.
+        "caution" to LongRecordingCaution.current(host),
       )
     }
 
@@ -214,7 +218,9 @@ class CodictateDictationModule : Module() {
 
     AsyncFunction("listModels") {
       val models = host.models
-      SpeechModel.entries.map { model ->
+      val profile = host.profile
+      // A Speech Model this phone's Memory Tier hides is never offered.
+      SpeechModel.entries.filter { profile.offers(it) }.map { model ->
         mapOf<String, Any?>(
           "variant" to model.id,
           "ready" to models.isReady(model),
@@ -228,6 +234,8 @@ class CodictateDictationModule : Module() {
           "supportedLanguages" to model.supportedLanguages,
           "locksLanguageToAutomatic" to model.locksLanguageToAutomatic,
           "pinnedLanguageId" to model.pinnedLanguageId,
+          // "Slow on this phone: about N s per minute of speech", or null.
+          "speedNote" to profile.speedNote(model),
         )
       }
     }
@@ -298,6 +306,7 @@ class CodictateDictationModule : Module() {
       if (source != null && source != DictationSource.HOST) return
       val payload = mutableMapOf<String, Any?>("phase" to phase)
       if (error != null) payload["error"] = error
+      if (phase == DictationPhase.PROCESSING.id) LongRecordingCaution.current(host)?.let { payload["caution"] = it }
       sendEvent("onStateChange", payload)
     }
 

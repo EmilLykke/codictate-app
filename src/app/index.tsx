@@ -87,7 +87,7 @@ function DictationScreen() {
   // Formatting lives on the home screen too, so the chip and the sheet share
   // one hook instance and stay in step.
   const formatting = useFormattingSettings()
-  const { dictState, transcript, dictError, start, stop, clear } =
+  const { dictState, transcript, dictError, caution, start, stop, clear } =
     useRealtimeDictation()
   const [draft, setDraft] = useState(() => keptDraft.text)
   const [selection, setSelection] = useState<TextSelection>(
@@ -204,6 +204,9 @@ function DictationScreen() {
                   ? 'Dictation unavailable'
                   : 'Tap to dictate'}
           </Text>
+          {isProcessing && caution ? (
+            <Text style={styles.hint}>{caution}</Text>
+          ) : null}
         </View>
       </KeyboardAvoidingView>
 

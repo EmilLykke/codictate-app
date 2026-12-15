@@ -18,6 +18,8 @@ type Props = {
  */
 export function FormattingBar({ settings }: Props) {
   const [visible, setVisible] = useState(false)
+  // Android hides S1-mini, the only Formatting Model, on phones with too little memory.
+  if (settings.status?.offered === false) return null
   const isOff = settings.model === 'off'
   // Style and Context names mean nothing from the home screen; the row only
   // reports whether formatting will run. The sheet explains the rest.

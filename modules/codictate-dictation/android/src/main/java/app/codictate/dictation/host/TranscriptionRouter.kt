@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withLock
 class TranscriptionRouter internal constructor(
   private val models: ModelManager,
   private val formatting: FormattingManager,
+  private val profile: PhoneProfile,
   private val scope: CoroutineScope,
 ) {
   private class Loaded(val path: String, val engine: TranscriptionEngine)
@@ -39,7 +40,10 @@ class TranscriptionRouter internal constructor(
     readiness = { model, languageId -> readiness.resolve(model, languageId) },
     engine = { model -> engineFor(model) },
     punctuation = punctuation,
-    format = { text, languageId -> formatting.formatIfEligible(text, languageId) },
+    format = { text, languageId, audioSeconds ->
+      formatting.formatIfEligible(text, languageId) { seconds -> profile.recordFormatting(audioSeconds, seconds) }
+    },
+    timed = profile::recordTranscription,
   )
 
   /** Runs [pipeline] for one turn, after any transcription already running. */

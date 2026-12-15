@@ -10,7 +10,7 @@ Measured 2026-12-14 on a moto g06 power: Android 15, MediaTek Helio G85 (2x Cort
 - **Parakeet V3 and Fluid Speech Pro are the slowest Speech Models here, not the fast ones.** Both run at RTF 0.55: a minute of speech takes about 36 s to transcribe, five minutes take 2 min 45 s. The app calls them "Fast". Cohere Transcribe 2 Nano (RTF 0.21) and Whisper base (RTF 0.17 to 0.19 on long audio) are 2.5 to 3 times faster.
 - **S1-mini roughly doubles the wait on long English turns.** After Fluid Speech Pro it takes 2 s for a 5 s turn, 33 s for a 60 s turn and 222 s for a 5 min turn.
 - **Two engines on the CPU at the same time is very costly.** In the app, a 6 s Fluid Speech Pro turn ran at RTF 1.08 (2x its standalone speed) while S1-mini was loading beside it. With both engines computing at full threads, Fluid Speech Pro ran at RTF 2.75 and S1-mini at 1.4 tokens/s (5 and 9 times slower).
-- **hviske drops whole sentences on a 5 minute recording**: 417 words against ekko's 575 on the same clip, in six gaps of 12 to 45 words. 15 s and 60 s clips are complete. Raising its decoder's token cap does not change it. This is a correctness bug to fix, not a warning to show.
+- **hviske drops whole sentences on a 5 minute recording**: 417 words against ekko's 575 on the same clip, in six gaps of 12 to 45 words. 15 s and 60 s clips are complete. Raising its decoder's token cap does not change it. This is a correctness bug to fix, not a warning to show. Fixed 2026-12-15 by slicing (Engineering follow-ups, item 1).
 - Memory is dominated by mapped weights for the parakeet.cpp models (file-backed, reclaimable) and by anonymous memory for the crispasr models, which grows with the recording: Cohere Transcribe 2 Nano reaches 621 MB of anonymous memory at 5 min, the largest of all.
 
 ## Results
@@ -124,7 +124,7 @@ Not measured:
 
 ## Proposal
 
-Decisions per Speech Model, from the numbers above. Nothing here is implemented.
+Decisions per Speech Model, from the numbers above. The memory thresholds and the speed warnings and copy are implemented (2026-12-15): `host/PhoneProfile.kt` (Memory Tier and Measured Speed, GLOSSARY.md) and `host/LongRecordingCaution.kt`. Of the engineering follow-ups, only the first (hviske's lost text) is done.
 
 | Speech Model | Hide on low-memory phones | Warning on phones like this one |
 |---|---|---|
@@ -137,6 +137,8 @@ Decisions per Speech Model, from the numbers above. Nothing here is implemented.
 
 ### Memory thresholds
 
+Implemented as the Memory Tier. S1-mini was already off until the user turns it on, on every phone, so Limited phones only add the 700 MB note. A hidden Speech Model that is still the stored selection (a backup from a bigger phone) reads as Base, like an unknown id.
+
 Read `ActivityManager.MemoryInfo.totalMem` once (bytes; this phone reports about 3.64 GiB) and `ActivityManager.isLowRamDevice()`.
 
 - **3.5 GiB and up** (this phone and larger): offer everything, with no memory warning. The heaviest combination, Fluid Speech Pro plus S1-mini, keeps about 1.1 GB of weights in the page cache and 330-490 MB of anonymous memory, and this phone kept 1.27 GB available with Chrome open while both ran.
@@ -147,6 +149,8 @@ Hidden fits Dictation Readiness better than a weaker substitute: a hidden Speech
 
 ### Speed: warnings and copy
 
+Implemented, all four points, as Measured Speed and the Long-recording caution. Two choices beyond the text below: only turns of 10 s or more count toward the median (shorter ones overstate RTF, most of all Whisper's 30 s window), and the median is of the last five. The Android copy is "~675 MB. Takes about half the recording's length to transcribe on most phones. Detects the language itself."
+
 - Replace "Fast" in Parakeet V3's and Fluid Speech Pro's Android descriptions. On this phone they are the slowest models. Something measured is better: "About half the recording's length to transcribe on most phones" would be true here.
 - Base a "slow on this phone" note on the RTF the phone actually gets. The engines already log RTF for every turn; keep a running median per Speech Model in `HostSettings`. When the median is 0.4 or more, the Speech Model list says "Slow on this phone: about N s per minute of speech" (N = 60 x RTF; 33 s for Parakeet V3 here). Until a Speech Model has run three turns, assume this phone's RTF on phones with at most two cores at 2.0 GHz or faster (`cpuinfo_max_freq`), and no note on others.
 - Long-recording caution: when the expected wait (recording length x that RTF, plus S1-mini's when it will format) passes 30 s, the recording notification and the Transcribing state show "Long recording: about N s". On this phone that is from about 55 s of speech with Parakeet V3 or Fluid Speech Pro, from about 25 s with Fluid Speech Pro plus S1-mini, from about 2 min with ekko, 2.5 min with Cohere Transcribe 2 Nano and 3 min with Whisper.
@@ -154,6 +158,6 @@ Hidden fits Dictation Readiness better than a weaker substitute: a hidden Speech
 
 ### Engineering follow-ups the numbers point to
 
-1. **hviske loses text on long recordings.** On the 5 min Danish clip it returned 417 words where ekko returned 575 and Whisper base 604, in six gaps of whole sentences, with the same result after raising `cohere_set_max_new_tokens` to 4096; 60 s was complete. iOS calls the same `cohere_transcribe`, so it likely has the same gap. Slicing hviske's audio with AudioSlicer, as parakeet.cpp's models are, would also cap its memory (now 474 MB at 5 min).
+1. **hviske loses text on long recordings. Fixed 2026-12-15.** Cause: `cohere_transcribe` cuts audio over 30 s into windows of at most 30 s itself (at the quietest 100 ms of each window's last 5 s) and decodes each alone. Nothing was lost at the window edges: inside a window that holds a long pause, hviske ends its text after one utterance and never writes the speech on the other side (the window at 56 to 86 s came back as 13 words). A token cap cannot help, since the decoder stops on its own. Fix, on both platforms: `CohereEngine` (Kotlin and Swift) cuts the recording with AudioSlicer (`Options.HVISKE` / `.hviske`: ekko's pause rule, any pause over 700 ms ends a slice, and a slice with under 1.5 s of speech joins a neighbour) and calls `cohere_transcribe` once per slice, texts joined with one space; no change to the vendored engine. Same bench and phone, before and after: 5 min 417 to 574 words (reference 577, ekko 575), 0 sentences lost, WER against the FLEURS text 0.376 to 0.092 (ekko 0.097), 89.6 s to 80.0 s (RTF 0.295 to 0.263), peak anonymous memory 473 to 291 MB (RSS 651 to 468 MB). 60 s: 115 words both, WER 0.068 to 0.094, 20.4 s to 17.3 s, 450 to 195 MB. 15 s: same text, 4.4 s to 4.0 s, 252 to 219 MB. 5 s: 12 to 11 words, 1.6 s to 1.2 s, 101 to 78 MB. 30 single FLEURS utterances of 5 to 23 s: WER 0.113 to 0.116, RTF 0.315 to 0.282. Two costs: a merge gap of 1000 ms still lost 2 sentences, so slices are short and hviske's periods between sentences mostly go (it rarely ends a slice with one); and alone, a breath or click after a pause came back as an invented word ("Ja", "DR2"), which the 1.5 s join removed on every clip measured. Desktop is not affected on long recordings: its crispasr command line turns on Silero VAD for the cohere backend above 30 s (the 5 min clip: 576 words, WER 0.106).
 2. **Overlap between engines.** On 2 big plus 6 little cores, two ggml engines on 6 threads each slow each other down 5 to 9 times, and even S1-mini's load beside a transcription doubled the transcription time. Options to measure: S1-mini's page-in and load on 2 threads or at lower I/O priority while a transcription runs, or start S1-mini's warm-up only once the Speech Model's load is done.
 3. **Parakeet's read-through is not always enough.** The first turn after a cold load still took 0.5 to 3.5 s longer than later turns.

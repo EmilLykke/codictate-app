@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
  * the Expo module is a thin adapter over it, and the keyboard service will call it directly.
  *
  * - [settings]: the shared settings, single writer.
+ * - [profile]: the phone's Memory Tier and measured speed: what it offers and how fast it runs.
  * - [models]: Speech Model files and the one downloader.
  * - [readiness]: Dictation Readiness, computed here.
  * - [formatting]: S1-mini, the Formatting Model (download, loading, the format step).
@@ -32,11 +33,13 @@ class CodictateHost private constructor(context: Context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   val events = HostEvents()
-  val settings = HostSettings(context)
+  private val memoryTier = MemoryTier.read(context)
+  val settings = HostSettings(context, memoryTier)
+  val profile = PhoneProfile.read(memoryTier, settings)
   val models = ModelManager(context, settings, events, scope)
   val readiness = DictationReadiness(context, settings, models, events)
-  val formatting = FormattingManager(context, settings, models, scope)
-  val router = TranscriptionRouter(models, formatting, scope)
+  val formatting = FormattingManager(context, settings, models, profile, scope)
+  val router = TranscriptionRouter(models, formatting, profile, scope)
   val recorder = HostRecorder(context, settings, readiness, router, events, scope)
 
   init {

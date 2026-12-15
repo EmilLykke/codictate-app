@@ -72,6 +72,16 @@ const WHISPER_BASE =
     ? { quantization: 'Q8_0', sizeMb: '82' }
     : { quantization: 'Q5_1', sizeMb: '57' }
 
+/**
+ * Parakeet V3 and Fluid Speech Pro run on the GPU on iOS, where they are fast. Android runs
+ * them on the CPU, where they are the slowest Speech Models (RTF 0.55 on the moto g06 power,
+ * docs/android-model-measurements-2026-12.md).
+ */
+const PARAKEET_DESCRIPTION =
+  process.env.EXPO_OS === 'android'
+    ? "~675 MB. Takes about half the recording's length to transcribe on most phones. Detects the language itself."
+    : '~675 MB. Fast, detects the language itself.'
+
 export const SPEECH_MODELS: readonly SpeechModel[] = [
   {
     // NVIDIA's original Parakeet TDT 0.6B v3, from Codictate's mirror as a q4_k GGUF
@@ -80,7 +90,7 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
     label: 'Parakeet V3',
     meta: 'NVIDIA · 25 European languages',
     sizeMb: '675',
-    description: '~675 MB. Fast, detects the language itself.',
+    description: PARAKEET_DESCRIPTION,
     acceptedLanguageIds: ['auto'],
     lockNote:
       'Parakeet V3 detects the language itself, so the language stays on Auto-detect.',
@@ -92,7 +102,7 @@ export const SPEECH_MODELS: readonly SpeechModel[] = [
     label: 'Fluid Speech Pro',
     meta: "FluidVoice's Parakeet fine-tune · 25 European languages",
     sizeMb: '675',
-    description: '~675 MB. Fast, detects the language itself.',
+    description: PARAKEET_DESCRIPTION,
     acceptedLanguageIds: ['auto'],
     lockNote:
       'Fluid Speech Pro detects the language itself, so the language stays on Auto-detect.',

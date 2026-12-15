@@ -48,6 +48,7 @@ class FormattingManager internal constructor(
   context: Context,
   private val settings: HostSettings,
   private val models: ModelManager,
+  private val profile: PhoneProfile,
   private val scope: CoroutineScope,
 ) {
   private val runner = S1MiniRunner()
@@ -91,6 +92,9 @@ class FormattingManager internal constructor(
       "size" to modelFile.length(),
       "expectedSize" to S1Mini.PINNED.bytes,
       "path" to if (ready) modelFile.absolutePath else null,
+      // Android only: whether this phone's Memory Tier offers S1-mini, and its settings note.
+      "offered" to profile.offersFormatting,
+      "note" to profile.formattingNote(),
     )
     if (status["downloading"] == true) status["progress"] = downloadFraction
     if (error != null) status["error"] = error
@@ -208,8 +212,13 @@ class FormattingManager internal constructor(
    * Under Auto-detect the English gate's detector calls (about 200 ms) run while S1-mini
    * already reads the transcript: a transcript the gate rejects has its run cancelled and is
    * delivered unchanged, as if S1-mini had never started. The protocol-token check comes first.
+   * [onFormatted] gets the seconds a run that formatted took ([PhoneProfile.recordFormatting]).
    */
-  suspend fun formatIfEligible(transcript: String, languageId: String): String {
+  suspend fun formatIfEligible(
+    transcript: String,
+    languageId: String,
+    onFormatted: (Double) -> Unit = {},
+  ): String {
     if (!isSelected || !modelIsReady) return transcript
     val started = SystemClock.elapsedRealtime()
     return try {
@@ -247,6 +256,7 @@ class FormattingManager internal constructor(
         return transcript
       }
       Log.i(TAG, "Formatted ${transcript.length} -> ${formatted.length} chars, $style/$context, gate $gateMs ms, total $totalMs ms")
+      onFormatted(totalMs / 1000.0)
       formatted
     } catch (error: kotlinx.coroutines.CancellationException) {
       throw error

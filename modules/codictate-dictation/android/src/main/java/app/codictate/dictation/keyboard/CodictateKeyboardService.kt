@@ -348,7 +348,7 @@ class CodictateKeyboardService : InputMethodService() {
     val current = host.settings.preferredModel
     val languageId = host.settings.transcriptionLanguageId
     val options = SpeechModelNames.panelOrder
-      .filter { EngineFactory.supports(it) && host.models.isReady(it) }
+      .filter { EngineFactory.supports(it) && host.profile.offers(it) && host.models.isReady(it) }
       .map { model ->
         val accepts = model.accepts(languageId)
         SpeechModelOption(
@@ -362,9 +362,12 @@ class CodictateKeyboardService : InputMethodService() {
     return SpeechModelPanelContent(options, formattingSwitchState())
   }
 
-  /** S1-mini's switch, shown only once S1-mini is downloaded (the Host verified its file). */
+  /**
+   * S1-mini's switch, shown only once S1-mini is downloaded (the Host verified its file) and
+   * never where the Memory Tier hides it.
+   */
   private fun formattingSwitchState(): Boolean? =
-    if (host.formatting.modelIsReady) host.settings.formattingModel == "s1-mini" else null
+    if (host.profile.offersFormatting && host.formatting.modelIsReady) host.settings.formattingModel == "s1-mini" else null
 
   /** Selects the Speech Model exactly as the app does, and loads it for the next tap. */
   private fun onSelectSpeechModel(model: SpeechModel) {

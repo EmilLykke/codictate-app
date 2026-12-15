@@ -106,8 +106,39 @@ _Avoid_: shortcut, toggle.
 
 Android's stand-in for the Live Activity: the ongoing notification of an in-app or Quick
 Settings tile Dictation turn, Recording with the elapsed time and a Stop action, then
-Transcribing. Only a failure stays behind as a notice. Keyboard turns have none, since the
+Transcribing (with the Long-recording caution when the wait will be long). Only a failure stays behind as a notice. Keyboard turns have none, since the
 keyboard shows its own state. Android only.
+
+## Memory Tier
+
+How much memory an Android phone has, read once per process from `ActivityManager`
+(`MemoryInfo.totalMem` and `isLowRamDevice()`), and what it may offer. **Full** (3.5 GiB and
+up) offers everything. **Limited** (2.5 to 3.5 GiB) offers everything too, and S1-mini's
+setting says it needs about 700 MB while it runs. **Low** (below 2.5 GiB, or a low-RAM
+device) hides Parakeet V3, Fluid Speech Pro, Cohere Transcribe 2 Nano and S1-mini. Hidden
+means never offered: not in the app's Speech Model list, the formatting settings or the
+Keyboard model panel. A hidden Speech Model that is still the stored selection (restored from
+a bigger phone's backup) reads as Base, like an unknown id, so Dictation Readiness and every
+entry point agree, and the app downloads Base as on a fresh install. S1-mini then reads as
+off. S1-mini is off until the user turns it on, on every tier. Android only.
+_Avoid_: RAM class, device class.
+
+## Measured Speed
+
+A Speech Model's real-time factor (RTF: seconds of work per second of speech) on this phone:
+the median of its last five turns of 10 s or more, kept in the Host's settings and dropped
+when the settings come from another phone. Until a Speech Model has three such turns, a phone
+with at most two cores at 2.0 GHz or faster assumes the moto g06 power's measured RTF, and
+any other phone assumes nothing. S1-mini has one too, per second of the recording it formats.
+At 0.4 or more the Speech Model list says "Slow on this phone: about N s per minute of
+speech". `host/PhoneProfile.kt` answers it, with the Memory Tier. Android only.
+
+## Long-recording caution
+
+"Long recording: about N s" in the recording notification's and the app's Transcribing state,
+when a turn's expected wait passes 30 s: the recording's length times the Speech Model's
+Measured Speed, plus S1-mini's when it may format the turn. No Measured Speed, no caution.
+Android only.
 
 ## Speech Model
 

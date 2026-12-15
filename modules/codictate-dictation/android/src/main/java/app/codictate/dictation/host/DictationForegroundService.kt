@@ -18,7 +18,8 @@ import app.codictate.dictation.R
  * The recording notification, Android's stand-in for iOS's Live Activity, and the
  * `microphone` foreground service that holds it (ADR-0005). It follows the in-app (`host`)
  * and Quick Settings tile (`intent`) Dictation turns: Recording with the elapsed time and a
- * Stop action, then Transcribing, then a failure notice if it failed. The service keeps the microphone open and the process running when the user leaves
+ * Stop action, then Transcribing (with the Long-recording caution when the wait will be
+ * long), then a failure notice if it failed. The service keeps the microphone open and the process running when the user leaves
  * the app mid-turn; without it Android silences a backgrounded app's microphone.
  *
  * Keyboard turns (and any other source) have none: the shown input method holds the
@@ -185,8 +186,10 @@ internal class RecordingNotification private constructor(context: Context) : Hos
     .addAction(Notification.Action.Builder(null, "Stop", serviceIntent(ACTION_STOP)).build())
     .build()
 
+  /** With the Long-recording caution when the wait will be long. */
   private fun transcribingNotification(): Notification = builder()
     .setContentTitle("Transcribing")
+    .setContentText(LongRecordingCaution.current(host))
     .setProgress(0, 0, true)
     .setShowWhen(false)
     .setOngoing(true)

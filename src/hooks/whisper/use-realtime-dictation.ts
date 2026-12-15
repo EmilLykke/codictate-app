@@ -20,6 +20,11 @@ export type RealtimeDictation = {
   dictState: DictationState
   transcript: string | null
   dictError: string | null
+  /**
+   * Android, while transcribing: "Long recording: about N s" when the Host expects a long
+   * wait. Null otherwise.
+   */
+  caution: string | null
   start: () => Promise<void>
   stop: () => Promise<void>
   clear: () => void
@@ -54,6 +59,7 @@ export function useRealtimeDictation(): RealtimeDictation {
   const [dictState, setDictState] = useState<DictationState>('idle')
   const [transcript, setTranscript] = useState<string | null>(null)
   const [dictError, setDictError] = useState<string | null>(null)
+  const [caution, setCaution] = useState<string | null>(null)
 
   const lastAppStateRef = useRef(AppState.currentState)
 
@@ -63,6 +69,7 @@ export function useRealtimeDictation(): RealtimeDictation {
       if (text) setTranscript(text)
       const snap = await getState()
       setDictState(viewStateForPhase(snap.phase))
+      setCaution(snap.caution ?? null)
       if (snap.phase === 'failed' && snap.error) {
         setDictError(snap.error)
         await acknowledgeError()
@@ -94,6 +101,7 @@ export function useRealtimeDictation(): RealtimeDictation {
   useEffect(() => {
     const stateSub = onStateChange((event) => {
       setDictState(viewStateForPhase(event.phase))
+      setCaution(event.caution ?? null)
       if (event.phase === 'failed' && event.error) {
         setDictError(event.error)
         void acknowledgeError().catch(() => {})
@@ -153,5 +161,5 @@ export function useRealtimeDictation(): RealtimeDictation {
     setDictError(null)
   }, [])
 
-  return { dictState, transcript, dictError, start, stop, clear }
+  return { dictState, transcript, dictError, caution, start, stop, clear }
 }

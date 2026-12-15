@@ -20,11 +20,15 @@ export type DictationStateSnapshot = {
   transcript: string | null;
   error: string | null;
   source: DictationSource | null;
+  /** Android: "Long recording: about N s" while a long turn transcribes. */
+  caution?: string | null;
 };
 
 export type StateChangeEvent = {
   phase: DictationPhase;
   error?: string;
+  /** Android, with `processing`: "Long recording: about N s" when the wait will be long. */
+  caution?: string;
 };
 
 export type TranscriptEvent = { transcript: string };
@@ -48,6 +52,11 @@ export type ModelInfo = {
   /** Android: a download is in flight, with its last progress (0 to 1). */
   downloading?: boolean;
   progress?: number | null;
+  /**
+   * Android: "Slow on this phone: about N s per minute of speech", from the phone's measured
+   * speed. Android also leaves out the Speech Models its Memory Tier hides.
+   */
+  speedNote?: string | null;
 };
 
 export type FormattingModel = "off" | "s1-mini";
@@ -68,6 +77,10 @@ export type FormattingModelStatus = {
   /** Android: the running download's last progress (0 to 1), while `downloading`. */
   progress?: number;
   error?: string;
+  /** Android: false where the phone's Memory Tier hides S1-mini. */
+  offered?: boolean;
+  /** Android: S1-mini's note for this phone (memory it needs, time it adds), or null. */
+  note?: string | null;
 };
 
 /** Closed set. The Host produces the message for each one; JS only renders it. */

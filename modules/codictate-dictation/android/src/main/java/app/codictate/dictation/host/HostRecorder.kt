@@ -39,6 +39,8 @@ data class DictationSnapshot(
   val transcript: String?,
   val error: String?,
   val source: String?,
+  /** The finished recording's length, 0 until it stops. */
+  val recordedSeconds: Double = 0.0,
 )
 
 /**
@@ -71,6 +73,7 @@ class HostRecorder internal constructor(
   private var transcript: String? = null
   private var error: String? = null
   private var source: String? = null
+  private var recordedSeconds = 0.0
   private var recorder: WavRecorder? = null
   private var wavFile: File? = null
   /** Bumped by every cancel, so a late result of a cancelled turn is dropped. */
@@ -83,7 +86,7 @@ class HostRecorder internal constructor(
   }
 
   /** Lookup only. Any thread. */
-  fun snapshot(): DictationSnapshot = locked { DictationSnapshot(phase, transcript, error, source) }
+  fun snapshot(): DictationSnapshot = locked { DictationSnapshot(phase, transcript, error, source, recordedSeconds) }
 
   fun start(source: String = DictationSource.HOST) {
     main.post { locked { startOnMain(source) } }
@@ -144,6 +147,7 @@ class HostRecorder internal constructor(
     val file = File(recordingsDirectory, "$source-${UUID.randomUUID()}.wav")
     phase = DictationPhase.START
     this.source = source
+    recordedSeconds = 0.0
     wavFile = file
     error = null
     transcript = null
@@ -199,6 +203,7 @@ class HostRecorder internal constructor(
       return
     }
     Log.i(TAG, "Recording stopped, ${dataBytes / 2} samples, source=$source")
+    recordedSeconds = dataBytes / 2.0 / WavRecorder.SAMPLE_RATE
 
     enterProcessing()
     // iOS's engines report an empty recording as "Failed to read audio file."; the same

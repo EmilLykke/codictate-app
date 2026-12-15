@@ -1,5 +1,7 @@
 import { SystemIcon } from '@/components/SystemIcon'
 import { Link, type Href } from 'expo-router'
+import { useEffect, useState } from 'react'
+import { getFormattingModelStatus } from 'codictate-dictation'
 import { Platform, Pressable, Text, View } from 'react-native'
 import { labelForTranscriptionLanguageId } from '@/constants/transcription-languages'
 import { appColors } from '@/constants/AppColors'
@@ -28,6 +30,14 @@ export function ScreenSettingsHub() {
   const { languageId } = useTranscriptionLanguage()
   const { preferredVariant } = useSharedModelManagement()
   const readiness = useDictationReadiness()
+  // Android hides S1-mini, the only Formatting Model, on phones with too little memory.
+  // The Memory Tier never changes while the app runs, so one read is enough.
+  const [formattingOffered, setFormattingOffered] = useState(true)
+  useEffect(() => {
+    void getFormattingModelStatus().then((status) =>
+      setFormattingOffered(status.offered !== false)
+    )
+  }, [])
   // The row names the language that will actually run: a Locked Speech Model reads
   // Auto-detect as its own language.
   const effectiveLanguageId = resolveTranscriptionLanguageId(
@@ -89,23 +99,25 @@ export function ScreenSettingsHub() {
           </Pressable>
         </Link>
 
-        <Link href={'/settings/formatting' as Href} asChild>
-          <Pressable style={styles.hubRow}>
-            <View style={styles.hubRowMain}>
-              <Text style={styles.hubRowTitle} selectable>
-                Formatting
-              </Text>
-              <Text style={styles.hubRowSubtitle} selectable>
-                Optional on-device English cleanup
-              </Text>
-            </View>
-            <SystemIcon
-              name="chevron.right"
-              style={styles.chevron}
-              tintColor={appColors.foregroundSubtle}
-            />
-          </Pressable>
-        </Link>
+        {formattingOffered ? (
+          <Link href={'/settings/formatting' as Href} asChild>
+            <Pressable style={styles.hubRow}>
+              <View style={styles.hubRowMain}>
+                <Text style={styles.hubRowTitle} selectable>
+                  Formatting
+                </Text>
+                <Text style={styles.hubRowSubtitle} selectable>
+                  Optional on-device English cleanup
+                </Text>
+              </View>
+              <SystemIcon
+                name="chevron.right"
+                style={styles.chevron}
+                tintColor={appColors.foregroundSubtle}
+              />
+            </Pressable>
+          </Link>
+        ) : null}
 
         <Link href={'/settings/licenses' as Href} asChild>
           <Pressable style={styles.hubRow}>

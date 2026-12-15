@@ -77,6 +77,13 @@ function TileGroup<T extends string>({
   )
 }
 
+/** Android leaves S1-mini out where the phone's Memory Tier hides it. */
+function offeredFormattingModels(settings: FormattingSettings) {
+  return settings.status?.offered === false
+    ? FORMATTING_MODELS.filter((option) => option.value !== 's1-mini')
+    : FORMATTING_MODELS
+}
+
 function FormattingModelSection({
   settings,
 }: {
@@ -87,7 +94,7 @@ function FormattingModelSection({
       <Text style={styles.sectionLabel} selectable>
         Model
       </Text>
-      {FORMATTING_MODELS.map((option) => {
+      {offeredFormattingModels(settings).map((option) => {
         const isS1Mini = option.value === 's1-mini'
         const isReady = settings.status?.ready === true
         const isDownloading = settings.downloadProgress !== null
@@ -119,6 +126,11 @@ function FormattingModelSection({
                     )}%`
                   : option.description}
               </Text>
+              {isS1Mini && settings.status?.note ? (
+                <Text style={styles.modelMeta} selectable>
+                  {settings.status.note}
+                </Text>
+              ) : null}
               {isS1Mini && isDownloading ? (
                 <View style={styles.progressTrack}>
                   <View

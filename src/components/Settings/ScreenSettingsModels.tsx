@@ -82,6 +82,11 @@ export function ModelListContent({
                     {description}
                   </Text>
                 ) : null}
+                {row.speedNote ? (
+                  <Text style={styles.modelMeta} selectable>
+                    {row.speedNote}
+                  </Text>
+                ) : null}
               </View>
               {isDownloading ? (
                 <View style={styles.progressTrack}>

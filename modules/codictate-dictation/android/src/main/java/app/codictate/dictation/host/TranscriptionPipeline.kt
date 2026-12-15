@@ -4,6 +4,7 @@ import app.codictate.dictation.SpeechEngine
 import app.codictate.dictation.SpeechModel
 import app.codictate.dictation.engine.TranscriptionEngine
 import app.codictate.dictation.engine.punctuation.PunctuationRestorer
+import java.io.File
 
 /**
  * One Dictation turn's recording to text, in the Host's order: Language Lock resolution,
@@ -19,8 +20,16 @@ class TranscriptionPipeline(
   private val engine: suspend (SpeechModel) -> TranscriptionEngine,
   /** ekko-pnc, for ekko's Raw Transcript. Never fails: on any fault it gives the words back. */
   private val punctuation: PunctuationRestorer? = null,
-  /** S1-mini when eligible; the text unchanged otherwise, and on any fault. */
-  private val format: suspend (String, String) -> String = { text, _ -> text },
+  /**
+   * S1-mini when eligible; the text unchanged otherwise, and on any fault. Its third argument
+   * is the recording's length in seconds.
+   */
+  private val format: suspend (String, String, Double) -> String = { text, _, _ -> text },
+  /**
+   * Each engine run that produced words: the Speech Model, the recording's length and the
+   * run's time, both in seconds ([PhoneProfile.recordTranscription]).
+   */
+  private val timed: (SpeechModel, Double, Double) -> Unit = { _, _, _ -> },
 ) {
   sealed interface Admission {
     /** Run with this Transcription Language, already resolved against the Speech Model. */
@@ -54,8 +63,13 @@ class TranscriptionPipeline(
 
   /** A turn [admit] let run. */
   suspend fun transcribe(wavPath: String, model: SpeechModel, languageId: String): Outcome {
+    val audioSeconds = wavSeconds(wavPath)
     val rawText = try {
-      engine(model).transcribe(wavPath, languageId)
+      val running = engine(model)
+      val started = System.nanoTime()
+      running.transcribe(wavPath, languageId).also { text ->
+        if (text.isNotBlank()) timed(model, audioSeconds, (System.nanoTime() - started) / 1e9)
+      }
     } catch (error: kotlinx.coroutines.CancellationException) {
       throw error
     } catch (error: Throwable) {
@@ -68,10 +82,14 @@ class TranscriptionPipeline(
     // words back unchanged.
     val restorer = if (model.engine == SpeechEngine.EKKO) punctuation else null
     val punctuated = restorer?.restore(rawText) ?: rawText
-    return Outcome.Text(format(punctuated, languageId))
+    return Outcome.Text(format(punctuated, languageId, audioSeconds))
   }
 
   private companion object {
+    /** A 16 kHz mono 16-bit WAV with [WavRecorder]'s 44-byte header. */
+    fun wavSeconds(wavPath: String): Double =
+      (File(wavPath).length() - 44).coerceAtLeast(0) / 2.0 / WavRecorder.SAMPLE_RATE
+
     /**
      * A transcript made only of Whisper's non-speech tags, such as `[BLANK_AUDIO]` or
      * `(silence)`: the Speech Model heard no words, so nothing is delivered.
