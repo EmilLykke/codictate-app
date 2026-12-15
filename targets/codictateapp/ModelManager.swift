@@ -800,8 +800,9 @@ extension SpeechModelCatalog.Variant {
                 "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en-q5_1.bin"
             )!
         case .hviske:
+            // The Mirror commit, never `main`.
             return URL(string:
-                "https://huggingface.co/emillykkegrann/hviske-v5-tiny-GGUF/resolve/main/hviske-v5-tiny-q5_0.gguf"
+                "https://huggingface.co/emillykkegrann/hviske-v5-tiny-GGUF/resolve/146389ba4a6b3731d7a4463d6a4c3e4353d77651/hviske-v5-tiny-q5_0.gguf"
             )!
         case .cohereTranscribe2Nano:
             // Straight from crispasr's maintainer's repo at a pinned commit, with no Mirror

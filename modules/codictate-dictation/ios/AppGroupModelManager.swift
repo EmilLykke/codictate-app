@@ -125,8 +125,8 @@ final class AppGroupModelManager {
         var minBytes: Int64 {
             switch self {
             case .base, .baseEn: return 50 * 1024 * 1024
-            case .hviske: return 150 * 1024 * 1024
             // The pinned sizes; the Host verifies each sha256 before installing the file.
+            case .hviske: return 190_292_704
             case .ekko: return 134_710_976
             case .parakeet: return 675_200_864
             case .fluidSpeechPro: return 675_201_184

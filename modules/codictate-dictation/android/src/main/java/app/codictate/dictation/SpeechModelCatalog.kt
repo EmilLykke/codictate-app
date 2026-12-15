@@ -77,8 +77,9 @@ enum class SpeechModel(
   HVISKE(
     "hviske", "Hviske V5 Tiny Q5", SpeechEngine.COHERE, listOf("da"), false,
     "hviske-v5-tiny-q5_0.gguf",
-    "https://huggingface.co/emillykkegrann/hviske-v5-tiny-GGUF/resolve/main/hviske-v5-tiny-q5_0.gguf",
-    null, 150L * 1024 * 1024,
+    // The Mirror commit, never `main`.
+    "https://huggingface.co/emillykkegrann/hviske-v5-tiny-GGUF/resolve/146389ba4a6b3731d7a4463d6a4c3e4353d77651/hviske-v5-tiny-q5_0.gguf",
+    PinnedFile(190_292_704, "f3301e8d10cc0a0ce3ffb519a6441404fd25aa47fb7d8f66de056f33b6a7df49"),
   ),
   EKKO(
     "ekko", "Ekko V1 Tiny Q5", SpeechEngine.EKKO, listOf("da"), false,

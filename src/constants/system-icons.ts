@@ -6,6 +6,7 @@ import type { AndroidSymbol } from 'expo-symbols'
  */
 export const SYSTEM_ICONS = {
   'antenna.radiowaves.left.and.right': 'sensors',
+  'arrow.up.right': 'open_in_new',
   checkmark: 'check',
   'checkmark.circle.fill': 'check_circle',
   'chevron.left': 'arrow_back',

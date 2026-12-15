@@ -146,8 +146,7 @@ answers to fill in from the test:
   deliberate decision.
 - Minor, not policy: `CodictateRecognitionService` and `VoiceInputActivity`
   are exported without a permission (by design, for other apps to call);
-  hviske downloads from `resolve/main` with no sha256 pin, unlike the other
-  models; hviske is CC BY-NC 4.0, fine while the app is free.
+  hviske is CC BY-NC 4.0, fine while the app is free.
 
 ## Open questions for you
 

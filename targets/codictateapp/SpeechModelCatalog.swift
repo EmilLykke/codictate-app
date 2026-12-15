@@ -203,7 +203,12 @@ enum SpeechModelCatalog {
         /// Models fetched from an unpinned `main`, which only get the `minBytes` floor.
         var pinnedFile: PinnedFile? {
             switch self {
-            case .base, .baseEn, .hviske: return nil
+            case .base, .baseEn: return nil
+            case .hviske:
+                return PinnedFile(
+                    bytes: 190_292_704,
+                    sha256: "f3301e8d10cc0a0ce3ffb519a6441404fd25aa47fb7d8f66de056f33b6a7df49"
+                )
             case .ekko:
                 return PinnedFile(
                     bytes: 134_710_976,
@@ -231,8 +236,8 @@ enum SpeechModelCatalog {
         var minBytes: Int64 {
             switch self {
             case .base, .baseEn: return 50 * 1024 * 1024
-            case .hviske: return 150 * 1024 * 1024
-            case .ekko, .parakeet, .fluidSpeechPro, .cohereTranscribe2Nano: return pinnedFile?.bytes ?? 0
+            case .hviske, .ekko, .parakeet, .fluidSpeechPro, .cohereTranscribe2Nano:
+                return pinnedFile?.bytes ?? 0
             }
         }
 

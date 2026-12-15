@@ -2,7 +2,7 @@ import { SystemIcon } from '@/components/SystemIcon'
 import { Link, type Href } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { getFormattingModelStatus } from 'codictate-dictation'
-import { Platform, Pressable, Text, View } from 'react-native'
+import { Linking, Platform, Pressable, Text, View } from 'react-native'
 import { labelForTranscriptionLanguageId } from '@/constants/transcription-languages'
 import { appColors } from '@/constants/AppColors'
 import { resolveTranscriptionLanguageId } from '@/constants/speech-models'
@@ -24,6 +24,8 @@ import {
 } from '@/components/Settings/settings-shared'
 import { DictationReadinessBanner } from '@/components/DictationReadinessBanner'
 import { useDictationReadiness } from '@/hooks/whisper/use-dictation-readiness'
+
+const PRIVACY_POLICY_URL = 'https://codictate.app/privacy'
 
 export function ScreenSettingsHub() {
   const isIos = Platform.OS === 'ios'
@@ -137,6 +139,26 @@ export function ScreenSettingsHub() {
             />
           </Pressable>
         </Link>
+
+        <Pressable
+          style={styles.hubRow}
+          accessibilityRole="link"
+          onPress={() => Linking.openURL(PRIVACY_POLICY_URL)}
+        >
+          <View style={styles.hubRowMain}>
+            <Text style={styles.hubRowTitle} selectable>
+              Privacy Policy
+            </Text>
+            <Text style={styles.hubRowSubtitle} selectable>
+              codictate.app/privacy
+            </Text>
+          </View>
+          <SystemIcon
+            name="arrow.up.right"
+            style={styles.chevron}
+            tintColor={appColors.foregroundSubtle}
+          />
+        </Pressable>
       </SectionCard>
     </SettingsScroll>
   )
