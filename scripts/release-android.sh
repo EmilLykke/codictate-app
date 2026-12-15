@@ -139,12 +139,20 @@ if grep -qE '^android\.permission\.(SYSTEM_ALERT_WINDOW|READ_EXTERNAL_STORAGE|WR
   exit 1
 fi
 
-# Every engine must be in the bundle, for arm64-v8a only (ADR-0006): a missing
-# one is a fetch that did not run, another ABI would reach phones it cannot serve.
+# Every engine must be in the bundle in both CPU variants, each with its JNI
+# wrapper, for arm64-v8a only (ADR-0006): a missing one is a fetch that did not
+# run (a phone without dotprod would have no engine), another ABI would reach
+# phones it cannot serve.
 NATIVE_LIBS="$(unzip -Z1 "$AAB_PATH" 'base/lib/*' 2>/dev/null || true)"
-for lib in libcodictate_crispasr libcodictate_parakeet libcodictate_llama libonnxruntime; do
-  if ! grep -q "^base/lib/arm64-v8a/$lib.*\.so$" <<<"$NATIVE_LIBS"; then
-    echo "AAB has no base/lib/arm64-v8a/$lib*.so. The engine fetch did not reach the build." >&2
+REQUIRED_LIBS=(libonnxruntime)
+for engine in crispasr parakeet llama; do
+  for variant in "" _v80; do
+    REQUIRED_LIBS+=("libcodictate_${engine}${variant}" "libcodictate_${engine}${variant}_jni")
+  done
+done
+for lib in "${REQUIRED_LIBS[@]}"; do
+  if ! grep -q "^base/lib/arm64-v8a/$lib\.so$" <<<"$NATIVE_LIBS"; then
+    echo "AAB has no base/lib/arm64-v8a/$lib.so. The engine fetch did not reach the build." >&2
     exit 1
   fi
 done
